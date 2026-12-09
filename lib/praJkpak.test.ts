@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agregatStatusAset,
   pecahanDaripadaLaporan,
   ringkasLaporan,
   teksDokumen,
   jumlahPecahanAset,
 } from './praJkpak';
-import type { LaporanPraJkpak } from './types';
+import type { InspectionSchedule, LaporanPraJkpak } from './types';
 
 const laporanAman = (overrides: Partial<LaporanPraJkpak> = {}): LaporanPraJkpak => ({
   baik: 87,
@@ -97,10 +98,87 @@ describe('ringkasLaporan', () => {
     expect(ringkasan.dokumen[0].adaDokumen).toBeNull();
     expect(teksDokumen(ringkasan.dokumen[0])).toBe('Tidak direkod');
   });
+
+  it('membawa penemuan elemen PP AM 2.4 daripada laporan pemeriksa', () => {
+    const ringkasan = ringkasLaporan(
+      laporanAman({
+        pematuhanElemen: {
+          fizikal: { status: 'SEBAHAGIAN PATUH', catatan: '6 label pudar.' },
+          rekod: { status: 'PATUH', catatan: '' },
+          penyimpanan: { status: 'TIDAK PATUH', catatan: 'Stor tidak berkunci.' },
+        },
+        tahapPematuhan: 'MEMUASKAN',
+      })
+    );
+
+    expect(ringkasan.elemenLengkap).toBe(true);
+    expect(ringkasan.tahapPematuhan).toBe('MEMUASKAN');
+    expect(ringkasan.pematuhanElemen?.fizikal.status).toBe('SEBAHAGIAN PATUH');
+  });
+
+  it('menandakan laporan lama tanpa penemuan elemen', () => {
+    const ringkasan = ringkasLaporan(laporanAman());
+    expect(ringkasan.elemenLengkap).toBe(false);
+    expect(ringkasan.pematuhanElemen).toBeUndefined();
+  });
 });
 
-describe('teksDokumen', () => {
-  const asas = {
+describe('agregatStatusAset', () => {
+  const jadual = (overrides: Partial<InspectionSchedule>): InspectionSchedule => ({
+    id: 'JAD-1',
+    kod: 'JAD/PKS/2026/01',
+    jabatan: 'Jabatan Pengajian Am',
+    lokasi: 'Bilik Mesyuarat',
+    kategori: 'Semua (Harta Modal & Aset Bernilai Rendah)',
+    kuantiti: 10,
+    tarikhMula: '2026-10-01',
+    tarikhTamat: '2026-10-15',
+    pemeriksa1: 'Ahmad',
+    pemeriksa2: 'Siti',
+    penjaga: 'Penyelia',
+    status: 'Selesai',
+    tahun: 2026,
+    ...overrides,
+  });
+
+  it('hanya menjumlahkan jadual sesi yang dipilih', () => {
+    const agregat = agregatStatusAset(
+      [
+        jadual({ id: 'lama', tahun: 2025, kuantiti: 40 }),
+        jadual({ id: 'semasa', tahun: 2026, kuantiti: 10 }),
+      ],
+      2026
+    );
+
+    expect(agregat.total).toBe(10);
+  });
+
+  it('mengekalkan E (Pinjaman) berasingan daripada A dan mengira belum diperiksa', () => {
+    const agregat = agregatStatusAset(
+      [
+        jadual({
+          kuantiti: 10,
+          laporanPraJkpak: {
+            baik: 0,
+            rosak: 0,
+            usang: 0,
+            hilang: 0,
+            pecahan: { A: 6, B: 1, C: 1, D: 1, E: 1, F: 0 },
+          },
+        }),
+        jadual({ id: 'tiada-laporan', kuantiti: 5, laporanPraJkpak: undefined }),
+      ],
+      2026
+    );
+
+    expect(agregat.pecahan.A).toBe(6);
+    expect(agregat.pecahan.E).toBe(1);
+    expect(agregat.diperiksa).toBe(10);
+    expect(agregat.belumDiperiksa).toBe(5);
+  });
+});
+
+describe('teksDokumen', () => {  const asas = {
     kod: 'C' as const,
     label: 'Perlu Pembaikan',
     jenisDokumen: 'Laporan kerosakan',

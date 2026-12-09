@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Campus Room Navigator (Leaflet + OpenStreetMap)</title>
+    
+    <!-- Tailwind CSS for clean, mobile-friendly UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet.js CSS & JS (100% Free & Open Source, No API Key Required) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        html, body {
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+            background-color: #e2e8f0;
+            background-image: 
+                linear-gradient(to right, rgba(148, 163, 184, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(148, 163, 184, 0.25) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+            padding: 2px;
+        }
+        .leaflet-popup-content {
+            margin: 12px 14px;
+            font-family: 'Inter', sans-serif;
+        }
+        .custom-pin {
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .custom-pin:hover {
+            transform: scale(1.15);
+            z-index: 1000 !important;
+        }
+        /* Pulsing GPS "You Are Here" Marker */
+        .gps-pulse {
+            width: 16px;
+            height: 16px;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 0 rgba(37, 99, 235, 0.5);
+            animation: pulse-ring 2s infinite;
+        }
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.6); }
+            70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 relative">
+
+    <!-- Floating Search & Filter Control Panel (Top-Left) -->
+    <div class="absolute top-3 left-3 right-3 sm:right-auto sm:w-96 z-[1000] flex flex-col gap-2 pointer-events-none">
+        
+        <!-- Search Box Card -->
+        <div class="bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 p-3 pointer-events-auto">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-indigo-600 flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    Campus Room Finder
+                </span>
+                <div class="flex items-center gap-1.5">
+                    <button id="gpsLocateBtn" title="Find My GPS Location" class="text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 px-2 py-0.5 rounded font-semibold transition flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        GPS
+                    </button>
+                    <button id="toggleRoutePanelBtn" class="text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 px-2 py-0.5 rounded font-semibold transition">
+                        Directions
+                    </button>
+                    <button id="resetViewBtn" class="text-xs text-slate-500 hover:text-indigo-600 font-medium transition">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- GPS Status Banner (Shown when locating or if sandbox blocks GPS) -->
+            <div id="gpsStatusBanner" class="hidden mb-2 text-[11px] px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-100 flex items-center justify-between">
+                <span id="gpsStatusText">Locating your GPS position...</span>
+                <button id="closeGpsBannerBtn" class="text-blue-500 hover:text-blue-700 font-bold ml-2">&times;</button>
+            </div>
+
+            <!-- Search Input -->
+            <div class="relative">
+                <input 
+                    type="text" 
+                    id="searchInput" 
+                    placeholder="Search room (e.g., Room 101, Lab, Library)..." 
+                    class="w-full pl-9 pr-8 py-2 text-sm bg-slate-100/80 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+                >
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <button id="clearSearchBtn" class="hidden absolute right-2.5 top-2 text-slate-400 hover:text-slate-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+
+            <!-- Live Search Dropdown Results -->
+            <div id="searchResults" class="hidden mt-2 max-h-48 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg bg-white shadow-inner">
+                <!-- Populated via JS -->
+            </div>
+
+            <!-- Floor Filter Pills -->
+            <div class="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span class="text-xs font-medium text-slate-500 mr-1">Floor:</span>
+                <button data-floor="all" class="floor-btn active px-2.5 py-1 text-xs font-semibold rounded-md bg-indigo-600 text-white shadow-sm transition">All</button>
+                <button data-floor="1" class="floor-btn px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Floor 1</button>
+                <button data-floor="2" class="floor-btn px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Floor 2</button>
+                <button data-floor="3" class="floor-btn px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Floor 3</button>
+            </div>
+
+            <!-- Indoor Overlay & Coordinate Helper Toggles -->
+            <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input type="checkbox" id="toggleFloorPlanCheckbox" checked class="rounded text-indigo-600 focus:ring-indigo-500">
+                    <span class="font-medium">Show Indoor Floor Plan</span>
+                </label>
+                <button id="toggleCoordPickerBtn" class="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium transition" title="Click map to copy coordinates">
+                    Pick Coords: OFF
+                </button>
+            </div>
+        </div>
+
+        <!-- Collapsible Room-to-Room Walking Directions Card -->
+        <div id="routePanel" class="hidden bg-white/95 backdrop-blur-md rounded-xl shadow-lg border border-slate-200/80 p-3 pointer-events-auto">
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-700">Walking Route Between Rooms</span>
+                <button id="closeRoutePanelBtn" class="text-slate-400 hover:text-slate-600 text-xs font-bold">&times;</button>
+            </div>
+            <div class="flex flex-col gap-2">
+                <select id="startRoomSelect" class="w-full text-xs bg-slate-100 border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Select Starting Point...</option>
+                    <option value="GPS_CURRENT">📍 My Current GPS Location</option>
+                </select>
+                <select id="endRoomSelect" class="w-full text-xs bg-slate-100 border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Select Destination Room...</option>
+                </select>
+                <div class="flex gap-1.5">
+                    <button id="drawRouteBtn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 rounded-lg transition shadow-sm">
+                        Show Walking Path
+                    </button>
+                    <button id="clearRouteBtn" class="px-3 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium py-2 rounded-lg transition">
+                        Clear
+                    </button>
+                </div>
+                <div id="routeSummary" class="hidden text-xs bg-indigo-50 text-indigo-800 p-2 rounded-lg border border-indigo-100">
+                    <!-- Distance & instructions populated via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Coordinate Picker Banner (Shown when Pick Coords is active) -->
+        <div id="coordPickerBanner" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded-xl shadow-md p-2.5 text-xs pointer-events-auto">
+            <div class="font-semibold">Developer Coordinate Picker Active</div>
+            <div id="pickedCoordOutput" class="mt-1 font-mono text-[11px] bg-white px-2 py-1 rounded border border-amber-200 select-all">
+                Click anywhere on the map to get [lat, lng]...
+            </div>
+        </div>
+    </div>
+
+    <!-- Legend Card (Bottom-Left) -->
+    <div class="hidden sm:flex absolute bottom-4 left-3 z-[1000] bg-white/95 backdrop-blur-md rounded-xl shadow-md border border-slate-200/80 px-3.5 py-2.5 items-center gap-4 text-xs pointer-events-auto">
+        <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block"></span>
+            <span class="font-medium text-slate-600">Classroom / Lecture</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-emerald-600 inline-block"></span>
+            <span class="font-medium text-slate-600">Lab / Tech</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
+            <span class="font-medium text-slate-600">Admin / Services</span>
+        </div>
+    </div>
+
+    <!-- Full-Screen Map Container -->
+    <div id="map"></div>
+
+    <script>
+        // ==========================================
+        // 1. CAMPUS DATA CONFIGURATION (CUSTOMIZE ME!)
+        // ==========================================
+        // Replace these coordinates with your actual campus latitude & longitude
+        const CAMPUS_CENTER = [1.5533, 110.3592]; // Example: Kuching, Sarawak
+        const DEFAULT_ZOOM = 18;
+
+        // Bounds for the Custom Indoor Floor Plan Overlay (Southwest corner to Northeast corner)
+        const FLOOR_PLAN_BOUNDS = [
+            [1.5525, 110.3583],
+            [1.5542, 110.3602]
+        ];
+
+        // Sample Campus Rooms Array — Add, edit, or remove your rooms here!
+        const campusRooms = [
+            {
+                id: "rm-101",
+                name: "Room 101 - Main Lecture Hall",
+                building: "Block A (Science Wing)",
+                floor: "1",
+                category: "classroom",
+                coords: [1.5535, 110.3590],
+                directions: "Enter through Block A main glass doors; first door on the left.",
+                hours: "8:00 AM – 6:00 PM"
+            },
+            {
+                id: "rm-104",
+                name: "Room 104 - Student Affairs & Helpdesk",
+                building: "Admin Block",
+                floor: "1",
+                category: "admin",
+                coords: [1.5531, 110.3595],
+                directions: "Ground floor lobby, across from the main reception desk.",
+                hours: "8:30 AM – 5:00 PM"
+            },
+            {
+                id: "rm-202",
+                name: "Room 202 - Computer & Robotics Lab",
+                building: "Block A (Science Wing)",
+                floor: "2",
+                category: "lab",
+                coords: [1.5537, 110.3593],
+                directions: "Take the central staircase to Level 2, turn right down the hallway.",
+                hours: "9:00 AM – 8:00 PM"
+            },
+            {
+                id: "rm-208",
+                name: "Room 208 - Seminar Room B",
+                building: "Block B (Humanities)",
+                floor: "2",
+                category: "classroom",
+                coords: [1.5529, 110.3588],
+                directions: "Level 2 East Wing, next to the student lounge.",
+                hours: "8:00 AM – 6:00 PM"
+            },
+            {
+                id: "rm-301",
+                name: "Room 301 - Digital Library & Quiet Study",
+                building: "Library Tower",
+                floor: "3",
+                category: "admin",
+                coords: [1.5534, 110.3598],
+                directions: "Take the main elevator to Floor 3; entrance is directly ahead.",
+                hours: "8:00 AM – 10:00 PM"
+            },
+            {
+                id: "rm-305",
+                name: "Room 305 - Chemistry & Bio Lab",
+                building: "Block A (Science Wing)",
+                floor: "3",
+                category: "lab",
+                coords: [1.5538, 110.3589],
+                directions: "Level 3 North Corridor; safety goggles required before entry.",
+                hours: "9:00 AM – 5:00 PM"
+            }
+        ];
+
+        // ==========================================
+        // 2. INITIALIZE MAP & BASE TILE LAYER
+        // ==========================================
+        const map = L.map('map', {
+            zoomControl: false
+        }).setView(CAMPUS_CENTER, DEFAULT_ZOOM);
+
+        // Move zoom buttons to bottom-right so they don't overlap the search bar
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+        // Esri World Street Map (100% Free, No API Key, works inside sandboxed iframes & Google Sites)
+        const baseTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap contributors'
+        }).addTo(map);
+
+        // Fallback if offline or strict firewall blocks external tile requests
+        baseTiles.on('tileerror', function(e) {
+            if (e.tile) {
+                e.tile.style.display = 'none';
+            }
+        });
+
+        // ==========================================
+        // 2A. LIVE GPS LOCATION TRACKING
+        // ==========================================
+        let userGpsCoords = null;
+        let gpsMarker = null;
+        let gpsAccuracyCircle = null;
+
+        const gpsLocateBtn = document.getElementById('gpsLocateBtn');
+        const gpsStatusBanner = document.getElementById('gpsStatusBanner');
+        const gpsStatusText = document.getElementById('gpsStatusText');
+        const closeGpsBannerBtn = document.getElementById('closeGpsBannerBtn');
+
+        function showGpsBanner(message, isError = false) {
+            gpsStatusBanner.classList.remove('hidden', 'bg-blue-50', 'text-blue-800', 'border-blue-100', 'bg-amber-50', 'text-amber-800', 'border-amber-200');
+            if (isError) {
+                gpsStatusBanner.classList.add('bg-amber-50', 'text-amber-800', 'border-amber-200');
+            } else {
+                gpsStatusBanner.classList.add('bg-blue-50', 'text-blue-800', 'border-blue-100');
+            }
+            gpsStatusText.textContent = message;
+        }
+
+        closeGpsBannerBtn.addEventListener('click', () => {
+            gpsStatusBanner.classList.add('hidden');
+        });
+
+        function locateUserWithGPS(autoRouteToRoomId = null) {
+            if (!navigator.geolocation) {
+                showGpsBanner("GPS is not supported by this browser. Pick a starting room manually.", true);
+                return;
+            }
+
+            showGpsBanner("Requesting GPS signal...");
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const accuracy = Math.round(position.coords.accuracy);
+                    userGpsCoords = [lat, lng];
+
+                    // Remove old GPS layers if updating
+                    if (gpsMarker) map.removeLayer(gpsMarker);
+                    if (gpsAccuracyCircle) map.removeLayer(gpsAccuracyCircle);
+
+                    // Add pulsing blue dot
+                    const gpsIcon = L.divIcon({
+                        className: 'custom-gps-wrapper',
+                        html: `<div class="gps-pulse"></div>`,
+                        iconSize: [16, 16],
+                        iconAnchor: [8, 8]
+                    });
+
+                    gpsMarker = L.marker(userGpsCoords, { icon: gpsIcon })
+                        .addTo(map)
+                        .bindPopup(`<b>You Are Here</b><br><span class="text-xs text-slate-500">GPS Accuracy: ~${accuracy}m</span>`)
+                        .openPopup();
+
+                    // Add subtle accuracy radius ring
+                    gpsAccuracyCircle = L.circle(userGpsCoords, {
+                        radius: Math.min(accuracy, 80),
+                        color: '#2563eb',
+                        fillColor: '#3b82f6',
+                        fillOpacity: 0.12,
+                        weight: 1
+                    }).addTo(map);
+
+                    map.flyTo(userGpsCoords, 18, { duration: 1.0 });
+                    showGpsBanner(`GPS Locked (±${accuracy}m). Ready to navigate!`);
+
+                    // Automatically select GPS as starting point in Directions panel
+                    const startSelect = document.getElementById('startRoomSelect');
+                    if (startSelect) startSelect.value = 'GPS_CURRENT';
+
+                    if (autoRouteToRoomId) {
+                        const endSelect = document.getElementById('endRoomSelect');
+                        if (endSelect) endSelect.value = autoRouteToRoomId;
+                        const drawBtn = document.getElementById('drawRouteBtn');
+                        if (drawBtn) drawBtn.click();
+                    }
+                },
+                (err) => {
+                    // Graceful fallback for Google Sites / Canvas iframe sandbox permissions
+                    showGpsBanner("GPS blocked by iframe/device settings. Select your starting room in Directions.", true);
+                },
+                { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+            );
+        }
+
+        gpsLocateBtn.addEventListener('click', () => locateUserWithGPS());
+
+        // ==========================================
+        // 2B. INDOOR FLOOR PLAN OVERLAY (SVG / IMAGE)
+        // ==========================================
+        // You can replace this data-URI SVG with a link to your own PNG/SVG campus blueprint!
+        const sampleFloorPlanSVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+                <!-- Campus Courtyard -->
+                <rect x="40" y="40" width="520" height="520" rx="24" fill="#eef2ff" fill-opacity="0.45" stroke="#6366f1" stroke-width="3" stroke-dasharray="10,6"/>
+                <!-- Block A Building Footprint -->
+                <rect x="120" y="90" width="210" height="140" rx="12" fill="#ffffff" fill-opacity="0.9" stroke="#4f46e5" stroke-width="4"/>
+                <text x="225" y="165" font-family="sans-serif" font-size="16" font-weight="bold" fill="#312e81" text-anchor="middle">BLOCK A (SCIENCE)</text>
+                <!-- Admin & Library Wing -->
+                <rect x="370" y="180" width="150" height="220" rx="12" fill="#ffffff" fill-opacity="0.9" stroke="#059669" stroke-width="4"/>
+                <text x="445" y="295" font-family="sans-serif" font-size="15" font-weight="bold" fill="#065f46" text-anchor="middle">LIBRARY &amp; ADMIN</text>
+                <!-- Block B Building Footprint -->
+                <rect x="110" y="360" width="200" height="120" rx="12" fill="#ffffff" fill-opacity="0.9" stroke="#d97706" stroke-width="4"/>
+                <text x="210" y="425" font-family="sans-serif" font-size="15" font-weight="bold" fill="#92400e" text-anchor="middle">BLOCK B</text>
+                <!-- Main Walking Quad Path -->
+                <path d="M 225 230 L 225 360 M 225 295 L 370 295" stroke="#94a3b8" stroke-width="10" stroke-linecap="round" opacity="0.5"/>
+            </svg>
+        `);
+
+        const floorPlanOverlay = L.imageOverlay(sampleFloorPlanSVG, FLOOR_PLAN_BOUNDS, {
+            opacity: 0.85,
+            interactive: false
+        }).addTo(map);
+
+        document.getElementById('toggleFloorPlanCheckbox').addEventListener('change', (e) => {
+            if (e.target.checked) {
+                floorPlanOverlay.addTo(map);
+            } else {
+                map.removeLayer(floorPlanOverlay);
+            }
+        });
+
+        // ==========================================
+        // 3. CUSTOM PIN GENERATOR & LAYER MANAGEMENT
+        // ==========================================
+        const markersLayer = L.layerGroup().addTo(map);
+        const markerRegistry = {}; // Map room.id -> Leaflet marker instance
+        let currentFloorFilter = 'all';
+
+        function getCategoryColor(category) {
+            switch (category) {
+                case 'lab': return '#059669';     // Emerald
+                case 'admin': return '#d97706';   // Amber
+                default: return '#4f46e5';        // Indigo (Classroom)
+            }
+        }
+
+        function createCustomPinIcon(room) {
+            const color = getCategoryColor(room.category);
+            return L.divIcon({
+                className: 'custom-pin-wrapper',
+                html: `
+                    <div class="custom-pin flex flex-col items-center cursor-pointer" style="transform: translate(-50%, -100%);">
+                        <div class="px-2 py-0.5 rounded-full text-[11px] font-bold text-white shadow-md whitespace-nowrap border border-white/40" style="background-color: ${color};">
+                            F${room.floor} · ${room.name.split(' - ')[0]}
+                        </div>
+                        <div class="w-2.5 h-2.5 rotate-45 -mt-1.5" style="background-color: ${color};"></div>
+                    </div>
+                `,
+                iconSize: [0, 0],
+                iconAnchor: [0, 0],
+                popupAnchor: [0, -28]
+            });
+        }
+
+        function createPopupHTML(room) {
+            const badgeColor = room.category === 'lab' 
+                ? 'bg-emerald-100 text-emerald-800' 
+                : room.category === 'admin' 
+                    ? 'bg-amber-100 text-amber-800' 
+                    : 'bg-indigo-100 text-indigo-800';
+
+            return `
+                <div class="min-w-[230px] max-w-[270px]">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <span class="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full ${badgeColor}">
+                            Floor ${room.floor}
+                        </span>
+                        <span class="text-[11px] text-slate-400 font-medium">${room.building}</span>
+                    </div>
+                    <h3 class="text-sm font-bold text-slate-900 leading-snug mb-1.5">${room.name}</h3>
+                    <p class="text-xs text-slate-600 leading-relaxed mb-2">
+                        <strong class="text-slate-800">How to find:</strong> ${room.directions}
+                    </p>
+                    <div class="text-[11px] text-slate-500 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <span>🕒 ${room.hours}</span>
+                        <button onclick="navigateToRoom('${room.id}')" class="text-indigo-600 hover:text-indigo-800 font-semibold underline cursor-pointer">
+                            Navigate Here &rarr;
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Render pins on map based on floor & search query
+        function renderMarkers(searchQuery = '') {
+            markersLayer.clearLayers();
+            const query = searchQuery.toLowerCase().trim();
+
+            campusRooms.forEach(room => {
+                const matchesFloor = currentFloorFilter === 'all' || room.floor === currentFloorFilter;
+                const matchesSearch = !query || 
+                    room.name.toLowerCase().includes(query) || 
+                    room.building.toLowerCase().includes(query) ||
+                    room.directions.toLowerCase().includes(query);
+
+                if (matchesFloor && matchesSearch) {
+                    const marker = L.marker(room.coords, {
+                        icon: createCustomPinIcon(room)
+                    }).bindPopup(createPopupHTML(room));
+
+                    markersLayer.addLayer(marker);
+                    markerRegistry[room.id] = marker;
+                }
+            });
+        }
+
+        // ==========================================
+        // 4. SEARCH BAR & FLOOR FILTER INTERACTIONS
+        // ==========================================
+        const searchInput = document.getElementById('searchInput');
+        const clearSearchBtn = document.getElementById('clearSearchBtn');
+        const searchResults = document.getElementById('searchResults');
+        const floorButtons = document.querySelectorAll('.floor-btn');
+        const resetViewBtn = document.getElementById('resetViewBtn');
+
+        function focusOnRoom(room) {
+            if (currentFloorFilter !== 'all' && currentFloorFilter !== room.floor) {
+                setFloorFilter('all');
+            }
+            map.flyTo(room.coords, 19, { duration: 0.8 });
+            setTimeout(() => {
+                const marker = markerRegistry[room.id];
+                if (marker) marker.openPopup();
+            }, 850);
+            searchResults.classList.add('hidden');
+        }
+
+        searchInput.addEventListener('input', (e) => {
+            const val = e.target.value;
+            clearSearchBtn.classList.toggle('hidden', val.length === 0);
+            renderMarkers(val);
+
+            if (val.trim().length === 0) {
+                searchResults.classList.add('hidden');
+                return;
+            }
+
+            const matches = campusRooms.filter(r => 
+                r.name.toLowerCase().includes(val.toLowerCase()) ||
+                r.building.toLowerCase().includes(val.toLowerCase())
+            );
+
+            if (matches.length === 0) {
+                searchResults.innerHTML = `<div class="p-3 text-xs text-slate-500 text-center">No matching rooms found.</div>`;
+            } else {
+                searchResults.innerHTML = matches.map(room => `
+                    <button class="result-item w-full text-left px-3 py-2 hover:bg-indigo-50 transition flex items-center justify-between" data-id="${room.id}">
+                        <div>
+                            <div class="text-xs font-semibold text-slate-800">${room.name}</div>
+                            <div class="text-[11px] text-slate-500">${room.building}</div>
+                        </div>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">Floor ${room.floor}</span>
+                    </button>
+                `).join('');
+
+                document.querySelectorAll('.result-item').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const room = campusRooms.find(r => r.id === btn.dataset.id);
+                        if (room) {
+                            searchInput.value = room.name;
+                            focusOnRoom(room);
+                        }
+                    });
+                });
+            }
+            searchResults.classList.remove('hidden');
+        });
+
+        clearSearchBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            searchResults.classList.add('hidden');
+            renderMarkers('');
+        });
+
+        function setFloorFilter(floor) {
+            currentFloorFilter = floor;
+            floorButtons.forEach(btn => {
+                const isActive = btn.dataset.floor === floor;
+                btn.className = isActive
+                    ? 'floor-btn active px-2.5 py-1 text-xs font-semibold rounded-md bg-indigo-600 text-white shadow-sm transition'
+                    : 'floor-btn px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+            });
+            renderMarkers(searchInput.value);
+        }
+
+        floorButtons.forEach(btn => {
+            btn.addEventListener('click', () => setFloorFilter(btn.dataset.floor));
+        });
+
+        resetViewBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            searchResults.classList.add('hidden');
+            clearWalkingRoute();
+            setFloorFilter('all');
+            map.flyTo(CAMPUS_CENTER, DEFAULT_ZOOM, { duration: 0.8 });
+        });
+
+        // ==========================================
+        // 5. ROOM-TO-ROOM WALKING ROUTE ENGINE
+        // ==========================================
+        const routePanel = document.getElementById('routePanel');
+        const startRoomSelect = document.getElementById('startRoomSelect');
+        const endRoomSelect = document.getElementById('endRoomSelect');
+        const routeSummary = document.getElementById('routeSummary');
+        let activeRouteLine = null;
+
+        // Populate Room Dropdowns
+        campusRooms.forEach(room => {
+            const opt1 = new Option(`${room.name} (F${room.floor})`, room.id);
+            const opt2 = new Option(`${room.name} (F${room.floor})`, room.id);
+            startRoomSelect.add(opt1);
+            endRoomSelect.add(opt2);
+        });
+
+        document.getElementById('toggleRoutePanelBtn').addEventListener('click', () => {
+            routePanel.classList.toggle('hidden');
+        });
+
+        document.getElementById('closeRoutePanelBtn').addEventListener('click', () => {
+            routePanel.classList.add('hidden');
+        });
+
+        function clearWalkingRoute() {
+            if (activeRouteLine) {
+                map.removeLayer(activeRouteLine);
+                activeRouteLine = null;
+            }
+            routeSummary.classList.add('hidden');
+        }
+
+        // Helper to resolve either a Room ID or the live GPS coordinates
+        function getPointDetails(selectionValue) {
+            if (selectionValue === 'GPS_CURRENT') {
+                if (!userGpsCoords) return null;
+                return { name: "Your GPS Location", coords: userGpsCoords, floor: "Outdoor" };
+            }
+            return campusRooms.find(r => r.id === selectionValue) || null;
+        }
+
+        function drawWalkingRoute(startId, endId) {
+            clearWalkingRoute();
+            const startPoint = getPointDetails(startId);
+            const endRoom = getPointDetails(endId);
+
+            if (startId === 'GPS_CURRENT' && !userGpsCoords) {
+                routeSummary.innerHTML = `<span class="text-amber-700 font-semibold">Acquiring GPS... Click the blue GPS button first or select a starting room.</span>`;
+                routeSummary.classList.remove('hidden');
+                locateUserWithGPS(endId);
+                return;
+            }
+
+            if (!startPoint || !endRoom || startId === endId) {
+                routeSummary.innerHTML = `<span class="text-amber-700 font-semibold">Please select two different locations.</span>`;
+                routeSummary.classList.remove('hidden');
+                return;
+            }
+
+            // Create an L-shaped courtyard waypoint so the path follows walkways rather than cutting straight diagonally
+            const midWaypoint = [startPoint.coords[0], endRoom.coords[1]];
+            const pathCoords = [startPoint.coords, midWaypoint, endRoom.coords];
+
+            activeRouteLine = L.polyline(pathCoords, {
+                color: '#4f46e5',
+                weight: 5,
+                opacity: 0.85,
+                dashArray: '10, 10',
+                lineCap: 'round'
+            }).addTo(map);
+
+            map.fitBounds(activeRouteLine.getBounds(), { padding: [70, 70] });
+
+            // Calculate approximate walking distance in meters
+            const distMeters = Math.round(
+                map.distance(startPoint.coords, midWaypoint) + map.distance(midWaypoint, endRoom.coords)
+            );
+            const walkMins = Math.max(1, Math.round(distMeters / 75));
+            const floorNote = startPoint.floor !== endRoom.floor 
+                ? `<br><strong>Stairs/Elevator:</strong> Go from ${startPoint.floor === 'Outdoor' ? 'Ground' : 'Floor ' + startPoint.floor} to Floor ${endRoom.floor}.` 
+                : '';
+
+            routeSummary.innerHTML = `
+                <strong>Est. Walk:</strong> ~${distMeters}m (${walkMins} min)${floorNote}
+                <br><strong>Destination Tip:</strong> ${endRoom.directions}
+            `;
+            routeSummary.classList.remove('hidden');
+        }
+
+        document.getElementById('drawRouteBtn').addEventListener('click', () => {
+            drawWalkingRoute(startRoomSelect.value, endRoomSelect.value);
+        });
+
+        document.getElementById('clearRouteBtn').addEventListener('click', () => {
+            clearWalkingRoute();
+            startRoomSelect.value = '';
+            endRoomSelect.value = '';
+        });
+
+        // Global helper triggered by "Navigate Here ->" inside room popups
+        window.navigateToRoom = function(targetRoomId) {
+            routePanel.classList.remove('hidden');
+            endRoomSelect.value = targetRoomId;
+            if (!startRoomSelect.value) {
+                // Default to GPS if active, otherwise first room
+                startRoomSelect.value = userGpsCoords ? 'GPS_CURRENT' : campusRooms[0].id;
+            }
+            drawWalkingRoute(startRoomSelect.value, endRoomSelect.value);
+        };
+
+        // ==========================================
+        // 6. DEVELOPER COORDINATE PICKER HELPER
+        // ==========================================
+        let coordPickerActive = false;
+        const toggleCoordPickerBtn = document.getElementById('toggleCoordPickerBtn');
+        const coordPickerBanner = document.getElementById('coordPickerBanner');
+        const pickedCoordOutput = document.getElementById('pickedCoordOutput');
+
+        toggleCoordPickerBtn.addEventListener('click', () => {
+            coordPickerActive = !coordPickerActive;
+            toggleCoordPickerBtn.textContent = coordPickerActive ? 'Pick Coords: ON' : 'Pick Coords: OFF';
+            toggleCoordPickerBtn.classList.toggle('bg-amber-200', coordPickerActive);
+            toggleCoordPickerBtn.classList.toggle('text-amber-900', coordPickerActive);
+            coordPickerBanner.classList.toggle('hidden', !coordPickerActive);
+        });
+
+        map.on('click', (e) => {
+            if (!coordPickerActive) return;
+            const lat = e.latlng.lat.toFixed(5);
+            const lng = e.latlng.lng.toFixed(5);
+            pickedCoordOutput.textContent = `coords: [${lat}, ${lng}],`;
+        });
+
+        // Initial render on page load
+        renderMarkers();
+    </script>
+</body>
+</html>

@@ -29,6 +29,8 @@ interface SidebarNavProps {
   tahunSesi?: string;
   /** Pentadbir Sistem sahaja — Tetapan disembunyikan daripada peranan lain. */
   isAdmin?: boolean;
+  /** Hadkan menu kepada tab ini sahaja (cth. PELAWAT). */
+  allowedTabs?: string[];
   onOpenPbacModal?: () => void;
   onOpenLogin?: () => void;
   onOpenUserProfile?: () => void;
@@ -43,6 +45,7 @@ export default function SidebarNav({
   praJkpakCount,
   tahunSesi,
   isAdmin = false,
+  allowedTabs,
   onOpenPbacModal,
   onOpenLogin,
   onOpenUserProfile,
@@ -170,7 +173,9 @@ export default function SidebarNav({
     .filter((kumpulan) => !kumpulan.adminOnly || isAdmin)
     .map((kumpulan) => ({
       ...kumpulan,
-      items: kumpulan.items.filter((item) => !item.adminOnly || isAdmin),
+      items: kumpulan.items
+        .filter((item) => !item.adminOnly || isAdmin)
+        .filter((item) => !allowedTabs || allowedTabs.includes(item.id)),
     }))
     .filter((kumpulan) => kumpulan.items.length > 0);
 

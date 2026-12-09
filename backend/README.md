@@ -75,15 +75,14 @@ import { apiClient, backendApi } from '@/lib/apiClient';
 const response = await apiClient.api.locations.$get({ query: { dept: 'JTMK' } });
 const { data } = await response.json();
 
-// Tambah lokasi dengan koordinat GPS ke Cloudflare D1:
+// Tambah lokasi ke Cloudflare D1 (tiada koordinat GPS — peta guna imej kampus):
 await apiClient.api.locations.$post({
   json: {
     kodRuang: 'MAK-JTMK-03',
     nama: 'Makmal AI & Edge Computing',
     jabatan: 'JTMK',
-    penjaga: 'En. Wilson Intai',
-    latitude: 1.621810,
-    longitude: 110.324100
+    bangunan: 'JKM1',
+    penjaga: 'En. Wilson Intai'
   }
 });
 ```

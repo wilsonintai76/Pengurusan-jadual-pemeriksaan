@@ -31,6 +31,8 @@ interface MobileBottomNavProps {
   praJkpakCount: number;
   /** Pentadbir Sistem sahaja — Tetapan disembunyikan daripada peranan lain. */
   isAdmin?: boolean;
+  /** Hadkan menu kepada tab ini sahaja (cth. PELAWAT). */
+  allowedTabs?: string[];
   onOpenClaimModal?: () => void;
   onOpenPbacModal?: () => void;
   onOpenLogin?: () => void;
@@ -45,6 +47,7 @@ export default function MobileBottomNav({
   onSync,
   praJkpakCount,
   isAdmin = false,
+  allowedTabs,
   onOpenClaimModal,
   onOpenPbacModal,
   onOpenLogin,
@@ -313,19 +316,21 @@ export default function MobileBottomNav({
           </button>
 
           {/* 2. Jadual Pemeriksaan */}
-          <button
-            onClick={() => handleTabSelect('ejas')}
-            className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition min-h-[44px] ${
-              activeTab === 'ejas'
-                ? 'text-slate-900 font-bold'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <div className={`p-1 rounded-lg transition ${activeTab === 'ejas' ? 'bg-amber-400 text-slate-950' : ''}`}>
-              <CalendarCheck className="w-4 h-4" />
-            </div>
-            <span className="text-[10px] mt-0.5 tracking-tight">Jadual</span>
-          </button>
+          {(!allowedTabs || allowedTabs.includes('ejas')) && (
+            <button
+              onClick={() => handleTabSelect('ejas')}
+              className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition min-h-[44px] ${
+                activeTab === 'ejas'
+                  ? 'text-slate-900 font-bold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <div className={`p-1 rounded-lg transition ${activeTab === 'ejas' ? 'bg-amber-400 text-slate-950' : ''}`}>
+                <CalendarCheck className="w-4 h-4" />
+              </div>
+              <span className="text-[10px] mt-0.5 tracking-tight">Jadual</span>
+            </button>
+          )}
 
           {/* 3. Pra-JKPAK (with badge) */}
           <button

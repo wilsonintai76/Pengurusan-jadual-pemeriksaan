@@ -28,7 +28,7 @@ import {
   Compass
 } from 'lucide-react';
 import { LocationInfo, PegawaiBertanggungjawab, RoleAssignment, UserSession } from '@/lib/types';
-import { useDepartments, useOfficers } from '@/lib/useReferenceData';
+import { useBuildings, useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveManageScope, canManageLocation } from '@/lib/manageScope';
 import { deriveKategoriRuang, parseKodLokasi } from '@/lib/kodLokasi';
 import { assetCsvFileName, buildAssetCsv, downloadCsv } from '@/lib/assetCsv';
@@ -37,8 +37,8 @@ import { dataApi } from '@/lib/dataApi';
 import type { AssetPayload } from '@/lib/dataApi';
 import { KEWPA7_EXTRACT_URL } from '@/lib/apiConfig';
 import { authHeaders } from '@/lib/authClient';
-import GpsMapPicker from './GpsMapPicker';
 import DirektoriLokasiMapView from './DirektoriLokasiMapView';
+import DirektoriBangunanMapView from './DirektoriBangunanMapView';
 
 interface DirektoriLokasiSectionProps {
   locations: LocationInfo[];
@@ -51,6 +51,8 @@ interface DirektoriLokasiSectionProps {
   onOpenKewpa7Modal?: () => void;
   onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
   initialDeptFilter?: string;
+  /** Muat semula data D1 — dipanggil selepas pin bangunan disimpan/dipadam. */
+  onRefresh?: () => void | Promise<void>;
 }
 
 export default function DirektoriLokasiSection({
@@ -64,9 +66,11 @@ export default function DirektoriLokasiSection({
   onOpenKewpa7Modal,
   onShowToast,
   initialDeptFilter = '',
+  onRefresh,
 }: DirektoriLokasiSectionProps) {
   const departments = useDepartments();
   const officers = useOfficers();
+  const registeredBuildings = useBuildings();
   const manageScope = useMemo(() => deriveManageScope(myAssignments), [myAssignments]);
   // Skop jabatan (bukan semestinya jabatan sendiri) membenarkan pendaftaran ruang baharu;
   // jabatan sasaran tetap disemak oleh Worker.
@@ -75,7 +79,7 @@ export default function DirektoriLokasiSection({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState(initialDeptFilter);
   const [selectedBangunan, setSelectedBangunan] = useState('');  const [selectedStatus, setSelectedStatus] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'map' | 'bangunan'>('list');
   const [highlightMapLocationId, setHighlightMapLocationId] = useState<string | undefined>(undefined);
 
   // Modal states
@@ -83,7 +87,6 @@ export default function DirektoriLokasiSection({
   const [editingLocation, setEditingLocation] = useState<LocationInfo | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [downloadingCsvId, setDownloadingCsvId] = useState<string | null>(null);
-  const [previewGpsLocation, setPreviewGpsLocation] = useState<LocationInfo | null>(null);
 
   // KEW.PA-7 Extraction state inside modal
   const [isExtractingKewpa7, setIsExtractingKewpa7] = useState(false);
@@ -93,9 +96,7 @@ export default function DirektoriLokasiSection({
     missing: string[];
     preview: string;
   } | null>(null);
-  const [extractedAssets, setExtractedAssets] = useState<
-    Array<{ noSiriPendaftaran: string; keteranganAset: string; statusFizikal: string }>
-  >([]);
+  const [extractedAssets, setExtractedAssets] = useState<AssetPayload[] | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
   // Form State
@@ -112,6 +113,9 @@ export default function DirektoriLokasiSection({
     setIsExtractingKewpa7(true);
     setExtractProgress(25);
     setExtractSuccessMsg(null);
+    setExtractDiagnostic(null);
+    // Buang hasil ekstrak lama supaya kegagalan muat naik baharu tidak menyimpan aset lama.
+    setExtractedAssets(null);
 
     const interval = setInterval(() => {
       setExtractProgress((prev) => (prev < 85 ? prev + 15 : prev));
@@ -146,13 +150,15 @@ export default function DirektoriLokasiSection({
       const json = await res.json();
       if (json.success && json.data) {
         const d = json.data;
-        const mappedDept = d.bahagian?.includes('MEKANIKAL') ? 'JKM' : 
+        const matchedDept = (json.matchedLocation as { jabatan?: string } | undefined)?.jabatan;
+        const mappedDept = matchedDept ||
+                         (d.bahagian?.includes('MEKANIKAL') ? 'JKM' : 
                          d.bahagian?.includes('ELEKTRIK') ? 'JKE' : 
                          d.bahagian?.includes('AWAM') ? 'JKA' : 
                          d.bahagian?.includes('ICT') || d.bahagian?.includes('MAKLUMAT') ? 'JTMK' : 
                          d.bahagian?.includes('PERDAGANGAN') ? 'JP' : 
                          d.bahagian?.includes('SAINS') || d.bahagian?.includes('MATEMATIK') ? 'JMSK' : 
-                         currentUser?.dept || '';
+                         editingLocation?.jabatan || currentUser?.dept || '');
 
         const segments = parseKodLokasi(d.kodLokasi || '');
         const extractedOfficers: PegawaiBertanggungjawab[] = Array.isArray(d.pegawaiBertanggungjawabList)
@@ -174,17 +180,22 @@ export default function DirektoriLokasiSection({
           aras: segments.aras || prev.aras || '',
           jabatan: mappedDept,
           kategoriRuang: deriveKategoriRuang(d.lokasi || '') as LocationInfo['kategoriRuang'],
-          pegawaiBertanggungjawabList: matchedOfficers.map((officer) => ({
-            id: officer.id || officer.email,
-            nama: officer.name,
-            jawatan: officer.role,
-            emel: officer.email,
-            tel: officer.phone,
-          })),
-          penjaga: matchedOfficers[0]?.name || '',
-          penjagaJawatan: matchedOfficers[0]?.role || '',
-          penjagaEmel: matchedOfficers[0]?.email || '',
-          penjagaTel: matchedOfficers[0]?.phone || '',
+          // KEW.PA-7 tanpa pegawai yang sepadan tidak mengosongkan penyelia sedia ada.
+          ...(matchedOfficers.length
+            ? {
+                pegawaiBertanggungjawabList: matchedOfficers.map((officer) => ({
+                  id: officer.id || officer.email,
+                  nama: officer.name,
+                  jawatan: officer.role,
+                  emel: officer.email,
+                  tel: officer.phone,
+                })),
+                penjaga: matchedOfficers[0]?.name || '',
+                penjagaJawatan: matchedOfficers[0]?.role || '',
+                penjagaEmel: matchedOfficers[0]?.email || '',
+                penjagaTel: matchedOfficers[0]?.phone || '',
+              }
+            : {}),
         }));
 
         setExtractSuccessMsg(
@@ -202,12 +213,21 @@ export default function DirektoriLokasiSection({
         );
 
         // Aset diekstrak disimpan bersama lokasi supaya muat naik semula menimpa senarai lama.
+        // `null` = tiada KEW.PA-7 dimuat naik dalam sesi ini (jangan sentuh aset sedia ada).
         setExtractedAssets(
           (Array.isArray(d.senaraiAset) ? d.senaraiAset : []).map(
-            (asset: { noSiriPendaftaran?: string; keteranganAset?: string; statusFizikal?: string }) => ({
+            (asset: {
+              noSiriPendaftaran?: string;
+              keteranganAset?: string;
+              tarikhPenempatan?: string;
+              statusFizikal?: string;
+              kategori?: string;
+            }) => ({
               noSiriPendaftaran: String(asset.noSiriPendaftaran ?? ''),
               keteranganAset: String(asset.keteranganAset ?? ''),
+              tarikhPenempatan: String(asset.tarikhPenempatan ?? ''),
               statusFizikal: String(asset.statusFizikal ?? 'Baik'),
+              kategori: asset.kategori ? String(asset.kategori) : undefined,
             })
           )
         );
@@ -234,21 +254,12 @@ export default function DirektoriLokasiSection({
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const getDeptDefaultCoords = (dept: string) => {
-    switch (dept) {
-      case 'JTMK': return { lat: 1.621810, lng: 110.324100 };
-      case 'JKM': return { lat: 1.621425, lng: 110.323580 };
-      case 'JKE': return { lat: 1.621050, lng: 110.322900 };
-      case 'JKA': return { lat: 1.620800, lng: 110.324500 };
-      case 'JP': return { lat: 1.622100, lng: 110.323800 };
-      case 'JMSK': return { lat: 1.621650, lng: 110.322300 };
-      case 'PENTADBIRAN': return { lat: 1.622500, lng: 110.323000 };
-      case 'PSA': return { lat: 1.622350, lng: 110.324400 };
-      case 'CISEC': return { lat: 1.622700, lng: 110.323900 };
-      case 'ULPL': return { lat: 1.622600, lng: 110.322600 };
-      case 'HAL EHWAL PELAJAR': return { lat: 1.621200, lng: 110.324800 };
-      default: return { lat: 1.621425, lng: 110.323580 };
-    }
+  /** Bersihkan hasil ekstrak KEW.PA-7 supaya aset lokasi sebelumnya tidak terpakai pada lokasi lain. */
+  const resetKewpa7Extraction = () => {
+    setExtractedAssets(null);
+    setExtractSuccessMsg(null);
+    setExtractDiagnostic(null);
+    setExtractProgress(0);
   };
 
   const handleOpenAdd = () => {
@@ -259,8 +270,8 @@ export default function DirektoriLokasiSection({
       );
       return;
     }
+    resetKewpa7Extraction();
     setEditingLocation(null);
-    const defaultCoords = getDeptDefaultCoords(currentUser?.dept || 'JTMK');
     setFormData({
       kodRuang: '',
       nama: '',
@@ -268,8 +279,6 @@ export default function DirektoriLokasiSection({
       bangunan: '',
       aras: '',
       pegawaiBertanggungjawabList: [],
-      latitude: defaultCoords.lat,
-      longitude: defaultCoords.lng,
     });
     setShowAddEditModal(true);
   };
@@ -284,6 +293,7 @@ export default function DirektoriLokasiSection({
     }
     setEditingLocation(loc);
     setFormData({ ...loc });
+    resetKewpa7Extraction();
     setShowAddEditModal(true);
   };
 
@@ -335,14 +345,16 @@ export default function DirektoriLokasiSection({
       return;
     }
 
-    const custodian = formData.pegawaiBertanggungjawabList?.[0];
+    const pegawaiList = formData.pegawaiBertanggungjawabList ?? [];
+    const custodian = pegawaiList[0];
     // Pegawai penjaga sentiasa diterbitkan daripada Direktori Pegawai, bukan teks bebas.
+    // Senarai penuh dikekalkan supaya KEW.PA-7 berbilang pegawai tidak terpotong.
     const officerFields = {
       penjaga: custodian?.nama || '',
       penjagaJawatan: custodian?.jawatan || '',
       penjagaEmel: custodian?.emel || '',
       penjagaTel: custodian?.tel || '',
-      pegawaiBertanggungjawabList: custodian ? [custodian] : [],
+      pegawaiBertanggungjawabList: pegawaiList,
     };
 
     if (editingLocation) {
@@ -351,10 +363,9 @@ export default function DirektoriLokasiSection({
         ...(formData as LocationInfo),
         ...officerFields,
         kategoriRuang: deriveKategoriRuang(formData.nama) as LocationInfo['kategoriRuang'],
-        latitude: formData.latitude || editingLocation.latitude || 1.621425,
-        longitude: formData.longitude || editingLocation.longitude || 110.323580,
       };
-      onUpdateLocation(updated, extractedAssets);
+      // `undefined` = tiada KEW.PA-7 baharu; `[]` = KEW.PA-7 baharu tanpa aset (kosongkan).
+      onUpdateLocation(updated, extractedAssets ?? undefined);
     } else {
       const newLoc: LocationInfo = {
         id: `LOK-${(locations.length + 1).toString().padStart(3, '0')}`,
@@ -368,13 +379,12 @@ export default function DirektoriLokasiSection({
         // Bilangan aset diambil daripada KEW.PA-7 (jadual assets), bukan daripada borang ini.
         anggaranAset: 0,
         statusPemeriksaan: 'Belum Mula',
-        latitude: formData.latitude || 1.621425,
-        longitude: formData.longitude || 110.323580,
       };
-      onAddLocation(newLoc, extractedAssets);
+      onAddLocation(newLoc, extractedAssets ?? undefined);
     }
 
     setShowAddEditModal(false);
+    resetKewpa7Extraction();
   };
 
   // Filtered Locations
@@ -506,7 +516,22 @@ export default function DirektoriLokasiSection({
               <MapIcon className="w-4 h-4" />
               <span>Paparan Peta Visual</span>
               <span className="text-[9px] px-1.5 py-0.2 bg-teal-600 text-white rounded font-mono font-extrabold uppercase">
-                OSM
+                Imej
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('bangunan')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                viewMode === 'bangunan'
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+              }`}
+            >
+              <Building className="w-4 h-4" />
+              <span>Peta Bangunan</span>
+              <span className="text-[9px] px-1.5 py-0.2 bg-emerald-600 text-white rounded font-mono font-extrabold uppercase">
+                Imej
               </span>
             </button>
           </div>
@@ -715,7 +740,22 @@ export default function DirektoriLokasiSection({
               <MapIcon className="w-3.5 h-3.5 text-amber-800" />
               <span>Peta Visual Interaktif</span>
               <span className="text-[10px] bg-slate-900 text-amber-300 font-mono px-1.5 py-0.2 rounded font-bold">
-                {filteredLocations.length} Pin
+                {filteredLocations.length} Ruang
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('bangunan')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'bangunan'
+                  ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building className="w-3.5 h-3.5 text-emerald-800" />
+              <span>Peta Bangunan</span>
+              <span className="text-[10px] bg-slate-900 text-emerald-300 font-mono px-1.5 py-0.2 rounded font-bold">
+                {senaraiBangunan.length} Blok
               </span>
             </button>
           </div>
@@ -725,7 +765,12 @@ export default function DirektoriLokasiSection({
           {viewMode === 'map' ? (
             <span className="flex items-center gap-1.5 text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Peta OpenStreetMap Aktif &bull; Klik pin atau gunakan &apos;Papar Lokasi Saya&apos;</span>
+              <span>Peta Imej Kampus Aktif &bull; Klik bangunan untuk lihat senarai ruang (tanpa GPS)</span>
+            </span>
+          ) : viewMode === 'bangunan' ? (
+            <span className="flex items-center gap-1.5 text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Peta Bangunan Aktif &bull; Klik atau seret pada peta untuk menanda pin/kotak bangunan</span>
             </span>
           ) : (
             <span className="text-slate-400">
@@ -742,6 +787,12 @@ export default function DirektoriLokasiSection({
           onEditLocation={handleOpenEdit}
           onNavigateToSchedule={onNavigateToSchedule}
           highlightLocationId={highlightMapLocationId}
+        />
+      ) : viewMode === 'bangunan' ? (
+        <DirektoriBangunanMapView
+          canManage={manageScope.isAdmin}
+          onShowToast={onShowToast}
+          onBuildingsChanged={onRefresh}
         />
       ) : (
         /* Main Table: Desktop UI Priority, SQUARE CORNERS */
@@ -1105,13 +1156,7 @@ export default function DirektoriLokasiSection({
                     value={formData.jabatan || 'JTMK'}
                     onChange={(e) => {
                       const newDept = e.target.value;
-                      const newCoords = getDeptDefaultCoords(newDept);
-                      setFormData((prev) => ({
-                        ...prev,
-                        jabatan: newDept,
-                        latitude: editingLocation ? prev.latitude : newCoords.lat,
-                        longitude: editingLocation ? prev.longitude : newCoords.lng,
-                      }));
+                      setFormData((prev) => ({ ...prev, jabatan: newDept }));
                     }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none font-medium"
                   >
@@ -1142,11 +1187,20 @@ export default function DirektoriLokasiSection({
                   <input
                     type="text"
                     required
+                    list="senarai-bangunan-kampus"
                     value={formData.bangunan || ''}
                     onChange={(e) => setFormData({ ...formData, bangunan: e.target.value })}
                     placeholder="cth: JKM1"
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
                   />
+                  <datalist id="senarai-bangunan-kampus">
+                    {registeredBuildings.map((building) => (
+                      <option key={building.id} value={building.nama} />
+                    ))}
+                  </datalist>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Pilih bangunan berdaftar (ditanda pada Peta Bangunan) atau taip nama baharu.
+                  </span>
                 </div>
 
                 <div>
@@ -1259,37 +1313,16 @@ export default function DirektoriLokasiSection({
                 </div>
               </div>
 
-              {/* Pemetaan GPS & OpenStreetMap (Interactive Leaflet Map) */}
-              <div className="pt-3 border-t border-slate-200 space-y-2.5">
-                <div className="bg-slate-900 text-white p-3 rounded-xl flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
-                    <div>
-                      <h4 className="font-bold text-xs text-white">Penetapan Lokasi GPS (OpenStreetMap)</h4>
-                      <p className="text-[10px] text-slate-300">
-                        Klik pada peta, tarik pin, atau gunakan GPS peranti untuk tetapkan koordinat tepat ruang ini.
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] bg-amber-400 text-slate-950 font-bold px-2 py-0.5 rounded font-mono">
-                    Wajib &bull; GPS
+              {/* Lokasi dipaparkan melalui bangunan pada imej peta kampus — tiada GPS diperlukan. */}
+              <div className="pt-3 border-t border-slate-200">
+                <div className="flex items-start gap-2 p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
+                  <Building className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                  <span>
+                    Lokasi ruang dipaparkan melalui <strong>bangunan pada imej peta kampus</strong>{' '}
+                    (Direktori Lokasi → Peta Bangunan). Tiada GPS atau peta luar diperlukan;
+                    koordinat sedia ada dikekalkan untuk rekod KEW.PA-7.
                   </span>
                 </div>
-
-                <GpsMapPicker
-                  lat={formData.latitude || 1.621425}
-                  lng={formData.longitude || 110.323580}
-                  locationName={formData.nama || 'Lokasi Makmal / Bengkel POLIKU'}
-                  onChangeGps={(newLat, newLng) => {
-                    setFormData((prev) => ({
-                      ...prev,
-                      latitude: newLat,
-                      longitude: newLng,
-                    }));
-                  }}
-                  readOnly={false}
-                  height="230px"
-                />
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
@@ -1309,53 +1342,6 @@ export default function DirektoriLokasiSection({
               </div>
 
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* GPS Location Map Preview Modal */}
-      {previewGpsLocation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-amber-400" />
-                <div>
-                  <h3 className="font-bold text-sm sm:text-base">{previewGpsLocation.nama}</h3>
-                  <p className="text-[11px] text-slate-300 font-mono">
-                    Kod Ruang: {previewGpsLocation.kodRuang} &bull; {previewGpsLocation.bangunan} ({previewGpsLocation.aras})
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setPreviewGpsLocation(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-3">
-              <GpsMapPicker
-                lat={previewGpsLocation.latitude || 1.621425}
-                lng={previewGpsLocation.longitude || 110.323580}
-                locationName={previewGpsLocation.nama}
-                readOnly={true}
-                height="340px"
-              />
-
-              <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100">
-                <span className="text-slate-500 font-mono">
-                  Pegawai Penjaga: <strong className="text-slate-800">{previewGpsLocation.penjaga}</strong>
-                </span>
-                <button
-                  onClick={() => setPreviewGpsLocation(null)}
-                  className="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition"
-                >
-                  Tutup Peta
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

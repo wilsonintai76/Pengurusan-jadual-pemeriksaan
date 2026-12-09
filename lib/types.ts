@@ -26,6 +26,40 @@ export interface JustifikasiStatus {
 
 export type JustifikasiMap = Partial<Record<KodStatusAset, JustifikasiStatus>>;
 
+/** Status pematuhan bagi setiap elemen pemeriksaan PP AM 2.4. */
+export type StatusPematuhanElemen = 'PATUH' | 'SEBAHAGIAN PATUH' | 'TIDAK PATUH';
+
+export interface PenemuanElemen {
+  status: StatusPematuhanElemen;
+  catatan: string;
+}
+
+/** Penemuan tiga elemen pemeriksaan: fizikal, rekod daftar dan penyimpanan. */
+export interface PematuhanElemen {
+  fizikal: PenemuanElemen;
+  rekod: PenemuanElemen;
+  penyimpanan: PenemuanElemen;
+}
+
+export type TahapPematuhan = 'CEMERLANG' | 'BAIK' | 'MEMUASKAN' | 'KURANG MEMUASKAN';
+
+/** Kiraan status fizikal aset berdaftar (`assets.status_fizikal`). */
+export interface AssetHealth {
+  jumlah: number;
+  baik: number;
+  rosak: number;
+  usang: number;
+  hilang: number;
+}
+
+/** Statistik agregat awam untuk halaman landing (tanpa data aset). */
+export interface PublicStats {
+  jabatan: number;
+  lokasi: number;
+  jadual: number;
+  pegawai: number;
+}
+
 export interface LaporanPraJkpak {
   baik: number;
   rosak: number;
@@ -45,6 +79,10 @@ export interface LaporanPraJkpak {
   cadangan?: string;
   tarikhHantar?: string;
   disahkanOleh?: string;
+  /** Penemuan elemen PP AM 2.4 — wajib sebelum KEW.PA-11 boleh dihantar. */
+  pematuhanElemen?: PematuhanElemen;
+  /** Tahap pematuhan keseluruhan; kosong = diterbitkan daripada penemuan elemen. */
+  tahapPematuhan?: TahapPematuhan;
 }
 
 export interface InspectionSchedule {
@@ -62,9 +100,6 @@ export interface InspectionSchedule {
   kodRuang?: string;
   /** ID lokasi (untuk semakan aset / CSV KEW.PA-7). */
   locationId?: string;
-  /** GPS ruang daripada Direktori Lokasi. */
-  latitude?: number;
-  longitude?: number;
   /** ID lokasi yang dipilih semasa pendaftaran jadual. */
   lokasiId?: string;
   jabatan: string;
@@ -91,6 +126,13 @@ export interface InspectionSchedule {
   /** R2 object key returned by the Cloudflare Worker API. */
   kewpa11DocKey?: string;
   laporanPraJkpak?: LaporanPraJkpak;
+  /** Tahun sesi pemeriksaan (kepala laporan). */
+  tahun?: number;
+  pemeriksa1Gred?: string;
+  pemeriksa2Gred?: string;
+  /** Pegawai yang mengesahkan dapatan (pemisahan tugas). */
+  disahkanOleh?: string;
+  tarikhPengesahan?: string;
   createdBy?: string;
   createdAt?: string;
 }
@@ -103,6 +145,7 @@ export type SystemRole =
   | 'Penyelia Lokasi (PL)'
   | 'Pegawai Pemeriksa (PP)'
   | 'Pentadbir Sistem'
+  | 'Pelawat Pengurusan (Baca-Sahaja)'
   | 'Belum Dilantik';
 
 /** Ringkasan peranan aktif pegawai (jawatan + lantikan). */
@@ -370,6 +413,22 @@ export interface PegawaiBertanggungjawab {
   tel?: string;
 }
 
+/** Bangunan / blok kampus — pin peta ditetapkan pentadbir melalui `backend/routes/buildings.ts`. */
+export interface BuildingInfo {
+  id: string;
+  kod: string;
+  nama: string;
+  kampusZon: string;
+  /** Kedudukan pada imej peta kampus (peratus 0–100 dari kiri atas). */
+  mapX?: number | null;
+  mapY?: number | null;
+  /** Saiz kotak (%); kosong/0 bermakna bangunan ditanda sebagai pin. */
+  mapW?: number | null;
+  mapH?: number | null;
+  totalLokasi: number;
+  totalAset: number;
+}
+
 export interface LocationInfo {
   id: string;
   kodRuang: string;
@@ -392,8 +451,18 @@ export interface LocationInfo {
   jadualId?: string;
   kewpa7TerkiniId?: string;
   tarikhKemaskiniKewpa7?: string;
-  latitude?: number;
-  longitude?: number;
+}
+
+/** Satu sesi pemeriksaan tahunan (`inspection_sessions`) — disimpan dalam D1. */
+export interface SessionYear {
+  id: string;
+  tahun: number;
+  tarikhMula: string;
+  tarikhTamat: string;
+  tarikhPraJkpak: string;
+  status: string;
+  /** Sesi yang dipilih sebagai aktif dalam tetapan KV. */
+  aktif: boolean;
 }
 
 export interface SystemSettings {
@@ -413,6 +482,11 @@ export interface SystemSettings {
   pegawaiAsetUtama: string;
   emelUnitAset: string;
   telefonUnitAset: string;
+  /** Imej peta kampus (R2) untuk penetapan pin/kotak bangunan. */
+  petaKampusKey?: string;
+  petaKampusNama?: string;
+  petaKampusLebar?: number;
+  petaKampusTinggi?: number;
 }
 
 export interface PbacAuditLog {

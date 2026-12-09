@@ -27,6 +27,7 @@ import type {
   DepartmentInfo,
   InspectionSchedule,
   LocationInfo,
+  PublicStats,
   SystemSettings,
   UserSession,
 } from '@/lib/types';
@@ -39,9 +40,8 @@ interface LandingPageProps {
   schedules: InspectionSchedule[];
   settings: SystemSettings;
   isLoadingData?: boolean;
-  publicStats?: { jabatan: number; lokasi: number; jadual: number; pegawai: number } | null;
+  publicStats?: PublicStats | null;
   onLogin: (session: AuthSession) => void;
-  onGuest: () => void;
 }
 
 const COMPLIANCE_POINTS = [
@@ -135,7 +135,6 @@ export default function LandingPage({
   isLoadingData,
   publicStats,
   onLogin,
-  onGuest,
 }: LandingPageProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -303,13 +302,6 @@ export default function LandingPage({
               >
                 <span>Log Masuk Portal</span>
                 <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onGuest}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/10"
-              >
-                <span>Teruskan sebagai pelawat</span>
               </button>
             </div>
 
@@ -480,14 +472,6 @@ export default function LandingPage({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onGuest}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-slate-500 transition hover:text-slate-900"
-                >
-                  <span>Teruskan sebagai pelawat</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
               </div>
 
               <div className="mt-4 flex items-start gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-[10px] leading-relaxed font-medium text-slate-500">

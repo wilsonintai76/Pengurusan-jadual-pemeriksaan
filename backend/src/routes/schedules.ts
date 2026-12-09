@@ -19,6 +19,13 @@ import {
   type JustifikasiMap,
 } from '../lib/kewpa11Status';
 import {
+  TAHAP_PEMATUHAN,
+  normalizePematuhanElemen,
+  terbitTahapPematuhan,
+  validatePematuhanElemen,
+  type TahapPematuhan,
+} from '../lib/pematuhanElemen';
+import {
   evaluateInspectionEligibility,
   loadSchedulePolicyRow,
   policyForCodes,
@@ -33,12 +40,11 @@ interface ScheduleRow {
   id: string;
   kod: string;
   siri: number | null;
+  tahun: number | null;
   aras: string | null;
   kuantitiLokasi: number;
   kodRuang: string;
   locationId: string;
-  latitude: number | null;
-  longitude: number | null;
   jabatan: string;
   lokasi: string;
   kodRuang: string;
@@ -48,8 +54,10 @@ interface ScheduleRow {
   tarikhTamat: string;
   pemeriksa1: string;
   pemeriksa1Email: string | null;
+  pemeriksa1Gred: string | null;
   pemeriksa2: string;
   pemeriksa2Email: string | null;
+  pemeriksa2Gred: string | null;
   penjaga: string;
   penjagaTel: string | null;
   penjagaEmel: string | null;
@@ -65,8 +73,11 @@ interface ScheduleRow {
   bilHilang: number | null;
   pecahanStatus: string | null;
   justifikasiStatus: string | null;
+  pematuhanElemen: string | null;
+  tahapPematuhan: string | null;
   syorTindakan: string | null;
   tarikhPengesahan: string | null;
+  disahkanOleh: string | null;
 }
 
 function safeJson<T>(value: string): T | undefined {
@@ -100,12 +111,11 @@ function mapSchedule(row: ScheduleRow): ScheduleRecord {
     id: row.id,
     kod: row.kod,
     siri: Number(row.siri) || 1,
+    tahun: row.tahun ? Number(row.tahun) : undefined,
     aras: row.aras ?? undefined,
     kuantitiLokasi: Number(row.kuantitiLokasi) || 0,
     kodRuang: row.kodRuang,
     locationId: row.locationId,
-    latitude: row.latitude === null ? undefined : Number(row.latitude),
-    longitude: row.longitude === null ? undefined : Number(row.longitude),
     jabatan: row.jabatan,
     lokasi: row.lokasi,
     kategori: row.kategori as ScheduleRecord['kategori'],
@@ -114,8 +124,10 @@ function mapSchedule(row: ScheduleRow): ScheduleRecord {
     tarikhTamat: row.tarikhTamat,
     pemeriksa1: row.pemeriksa1,
     pemeriksa1Email: row.pemeriksa1Email ?? undefined,
+    pemeriksa1Gred: row.pemeriksa1Gred ?? undefined,
     pemeriksa2: row.pemeriksa2,
     pemeriksa2Email: row.pemeriksa2Email ?? undefined,
+    pemeriksa2Gred: row.pemeriksa2Gred ?? undefined,
     penjaga: row.penjaga,
     penjagaTel: row.penjagaTel ?? '',
     penjagaEmel: row.penjagaEmel ?? '',
@@ -131,10 +143,15 @@ function mapSchedule(row: ScheduleRow): ScheduleRecord {
           hilang: Number(row.bilHilang) || 0,
           pecahan: row.pecahanStatus ? safeJson(row.pecahanStatus) : undefined,
           justifikasi: row.justifikasiStatus ? safeJson(row.justifikasiStatus) : undefined,
+          pematuhanElemen: row.pematuhanElemen ? safeJson(row.pematuhanElemen) : undefined,
+          tahapPematuhan:
+            (row.tahapPematuhan as TahapPematuhan | null) ?? undefined,
           cadangan: row.syorTindakan ?? undefined,
           tarikhHantar: row.tarikhPengesahan ?? undefined,
         }
       : undefined,
+    disahkanOleh: row.disahkanOleh ?? undefined,
+    tarikhPengesahan: row.tarikhPengesahan ?? undefined,
     createdBy: row.createdBy ?? undefined,
     createdAt: row.createdAt ?? undefined,
   };
@@ -849,6 +866,20 @@ export const schedulesRoute = new Hono<AppEnv>()
 
       // KEW.PA-11 yang dimuat naik ke R2 = pemeriksaan selesai (status ditetapkan pelayan).
       const kewpa11Uploaded = Boolean(body.kewpa11DocKey);
+
+      // Muat naik borang bertandatangan sahaja tidak mencukupi: laporan digital wajib diisi.
+      if (kewpa11Uploaded && !body.laporanPraJkpak) {
+        return c.json(
+          {
+            success: false,
+            code: 'LAPORAN_REQUIRED',
+            message:
+              'Laporan pemeriksaan (penemuan elemen PP AM 2.4) wajib diisi sebelum borang KEW.PA-11 dimuat naik.',
+          },
+          400
+        );
+      }
+
       if (body.status !== undefined || kewpa11Uploaded) {
         set(
           'status_id',
@@ -897,6 +928,24 @@ export const schedulesRoute = new Hono<AppEnv>()
         const pecahan = normalizePecahan(report.pecahan, Number(assetCount?.total) || 0);
         const justifikasi = (report.justifikasi ?? {}) as JustifikasiMap;
 
+        const ralatElemen = validatePematuhanElemen(report.pematuhanElemen);
+        if (ralatElemen.length > 0) {
+          return c.json(
+            {
+              success: false,
+              code: 'INVALID_PEMATUHAN_ELEMEN',
+              message: ralatElemen[0],
+              errors: ralatElemen,
+            },
+            400
+          );
+        }
+
+        const pematuhanElemen = normalizePematuhanElemen(report.pematuhanElemen)!;
+        const tahapPematuhan = TAHAP_PEMATUHAN.includes(report.tahapPematuhan)
+          ? (report.tahapPematuhan as TahapPematuhan)
+          : terbitTahapPematuhan(pematuhanElemen);
+
         const ralat = validatePecahanStatus(pecahan);
         if (ralat.length > 0) {
           return c.json(
@@ -917,8 +966,8 @@ export const schedulesRoute = new Hono<AppEnv>()
           `INSERT INTO inspection_reports (
             id, schedule_id, kuantiti_diperiksa, bil_elok, bil_rosak, bil_usang, bil_hilang,
             justifikasi_kerosakan, syor_tindakan, tarikh_pengesahan,
-            pecahan_status, justifikasi_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            pecahan_status, justifikasi_status, pematuhan_elemen, tahap_pematuhan
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(schedule_id) DO UPDATE SET
             kuantiti_diperiksa = excluded.kuantiti_diperiksa,
             bil_elok = excluded.bil_elok,
@@ -929,7 +978,9 @@ export const schedulesRoute = new Hono<AppEnv>()
             syor_tindakan = excluded.syor_tindakan,
             tarikh_pengesahan = excluded.tarikh_pengesahan,
             pecahan_status = excluded.pecahan_status,
-            justifikasi_status = excluded.justifikasi_status`
+            justifikasi_status = excluded.justifikasi_status,
+            pematuhan_elemen = excluded.pematuhan_elemen,
+            tahap_pematuhan = excluded.tahap_pematuhan`
         )
           .bind(
             `REP-${id}`,
@@ -943,7 +994,9 @@ export const schedulesRoute = new Hono<AppEnv>()
             report.syorTindakanUsang || report.cadangan || null,
             report.tarikhHantar || null,
             JSON.stringify(pecahan),
-            Object.keys(justifikasi).length > 0 ? JSON.stringify(justifikasi) : null
+            Object.keys(justifikasi).length > 0 ? JSON.stringify(justifikasi) : null,
+            JSON.stringify(pematuhanElemen),
+            tahapPematuhan
           )
           .run();
       }
@@ -1066,21 +1119,71 @@ export const schedulesRoute = new Hono<AppEnv>()
     }
   })
 
-  // 4. DELETE SCHEDULE
+  // 4. DELETE SCHEDULE (Pentadbir Sistem atau pengurus jabatan berkenaan)
   .delete('/:id', async (c) => {
     const id = c.req.param('id');
+    const auth = getAuthUser(c);
+
+    if (!auth) {
+      return c.json(
+        { success: false, code: 'UNAUTHENTICATED', message: 'Sesi tidak sah. Sila log masuk.' },
+        401
+      );
+    }
 
     try {
-      const existing = await c.env.DB.prepare('SELECT id FROM inspection_schedules WHERE id = ?')
+      const existing = await c.env.DB.prepare(
+        'SELECT id, department_id AS departmentId FROM inspection_schedules WHERE id = ?'
+      )
         .bind(id)
-        .first<{ id: string }>();
+        .first<{ id: string; departmentId: string }>();
 
       if (!existing) {
         return c.json({ success: false, message: 'Jadual tidak dijumpai' }, 404);
       }
 
+      const isAdmin = await hasActiveRole(c.env.DB, auth.id, 'PENTADBIR_SISTEM');
+      if (!isAdmin) {
+        const scope = await loadManageScope(c.env.DB, auth.id);
+        if (!canManageDepartment(scope, existing.departmentId)) {
+          await recordAudit(c.env.DB, {
+            actorId: auth.id,
+            actorName: auth.emel,
+            actedAsRole: auth.role,
+            action: 'schedule:delete',
+            departmentId: existing.departmentId,
+            decision: 'DENY',
+            policyId: 'POL_MANAGE_DEPARTMENT_REQUIRED',
+            resourceId: id,
+            notes: 'Cubaan memadam jadual di luar skop pengurusan.',
+            reason: 'OUT_OF_SCOPE',
+          });
+          return c.json(
+            {
+              success: false,
+              code: 'DELETE_FORBIDDEN',
+              message:
+                'Akses ditolak: hanya Pentadbir Sistem atau pengurus jabatan berkenaan boleh memadam jadual.',
+            },
+            403
+          );
+        }
+      }
+
       await c.env.DB.prepare('DELETE FROM inspection_reports WHERE schedule_id = ?').bind(id).run();
       await c.env.DB.prepare('DELETE FROM inspection_schedules WHERE id = ?').bind(id).run();
+
+      await recordAudit(c.env.DB, {
+        actorId: auth.id,
+        actorName: auth.emel,
+        actedAsRole: auth.role,
+        action: 'schedule:delete',
+        departmentId: existing.departmentId,
+        decision: 'PERMIT',
+        policyId: isAdmin ? 'POL_SYSTEM_ADMIN' : 'POL_MANAGE_DEPARTMENT_REQUIRED',
+        resourceId: id,
+        notes: 'Jadual pemeriksaan dipadam.',
+      });
 
       return c.json({ success: true, message: 'Jadual berjaya dipadam' });
     } catch (e: any) {

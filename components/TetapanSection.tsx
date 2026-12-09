@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { 
   SlidersHorizontal, 
   Save, 
@@ -14,16 +14,29 @@ import {
   Lock,
   Layers,
   FileText,
-  Clock
+  Clock,
+  Image as ImageIcon,
+  Loader2,
+  Trash2
 } from 'lucide-react';
-import { SystemSettings, UserSession, RoleAssignment } from '@/lib/types';
+import { SystemSettings, UserSession, RoleAssignment, SessionYear } from '@/lib/types';
+import { dataApi, storageFileUrl } from '@/lib/dataApi';
 import { deriveManageScope } from '@/lib/manageScope';
 import { MINIMUM_PEGAWAI_PEMERIKSA, SASARAN_LIPUTAN_PERATUS } from '@/lib/pekeliling';
 import AnnualCalendarEditor from '@/components/AnnualCalendarEditor';
 
+/** Nilai pilihan khas dalam dropdown tahun sesi. */
+const SESI_BAHARU = '__baharu__';
+
+const formatTarikhSesi = (iso: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '—';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+};
+
 interface TetapanSectionProps {
   settings: SystemSettings;
-  onSaveSettings: (newSettings: SystemSettings) => void;
+  onSaveSettings: (newSettings: SystemSettings) => void | Promise<void>;
   onReloadData: () => void;
   onExportFullBackupJSON: () => void;
   onImportBackupJSON: (file: File) => void;
@@ -48,6 +61,14 @@ export default function TetapanSection({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [formError, setFormError] = useState('');
+  const [uploadingMap, setUploadingMap] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const [mapUploadedNama, setMapUploadedNama] = useState<string | null>(null);
+  /** Sesi tahunan dalam D1 — pilihan tahun aktif dan rujukan sejarah. */
+  const [sesiSenarai, setSesiSenarai] = useState<SessionYear[]>([]);
+  const [sesiLoading, setSesiLoading] = useState(false);
+  /** `true` apabila pentadbir sedang mencipta sesi tahun baharu. */
+  const [sesiBaru, setSesiBaru] = useState(false);
 
   // Nilai mandatori pekeliling sentiasa dikunci, walaupun rekod lama dalam KV menyimpang.
   const tetapanPiawai = useMemo<SystemSettings>(
@@ -86,8 +107,81 @@ export default function TetapanSection({
   const isAdmin =
     deriveManageScope(myAssignments).isAdmin || Boolean(currentUser?.role?.includes('Pentadbir'));
 
+  /** Takwim hanya menerima tahun 4 digit; semasa menaip tahun baharu, kekalkan takwim sesi semasa. */
+  const tahunTakwim = /^\d{4}$/.test(formData.sesiTahun) ? formData.sesiTahun : settings.sesiTahun;
+
+  const loadSessions = useCallback(async () => {
+    setSesiLoading(true);
+    try {
+      setSesiSenarai(await dataApi.settings.listSessions());
+    } catch {
+      setSesiSenarai([]);
+    } finally {
+      setSesiLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+  /** Pilih sesi sedia ada (untuk rujukan/aktif) atau buka mod cipta sesi baharu. */
+  const handlePilihSesi = (nilai: string) => {
+    setFormError('');
+
+    if (nilai === SESI_BAHARU) {
+      const cadanganTahun = String(new Date().getFullYear() + 1);
+      setSesiBaru(true);
+      setFormData((f) => ({
+        ...f,
+        sesiTahun: cadanganTahun,
+        tarikhMulaSesi: `${cadanganTahun}-01-01`,
+        tarikhTamatSesi: `${cadanganTahun}-12-31`,
+        tarikhPraJkpak: '',
+      }));
+      return;
+    }
+
+    const sesi = sesiSenarai.find((item) => String(item.tahun) === nilai);
+    if (!sesi) return;
+
+    setSesiBaru(false);
+    setFormData((f) => ({
+      ...f,
+      sesiTahun: String(sesi.tahun),
+      tarikhMulaSesi: sesi.tarikhMula,
+      tarikhTamatSesi: sesi.tarikhTamat,
+      tarikhPraJkpak: sesi.tarikhPraJkpak,
+    }));
+  };
+
+  /** Kemas kini tahun sesi baharu dan isi tarikh lalai 1 Jan – 31 Dis. */
+  const handleTahunSesiBaru = (value: string) => {
+    const tahun = value.replace(/\D/g, '').slice(0, 4);
+    setFormData((f) => ({
+      ...f,
+      sesiTahun: tahun,
+      ...(/^\d{4}$/.test(tahun)
+        ? { tarikhMulaSesi: `${tahun}-01-01`, tarikhTamatSesi: `${tahun}-12-31` }
+        : {}),
+    }));
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
+
+    const tahunSesi = formData.sesiTahun.trim();
+    if (!/^\d{4}$/.test(tahunSesi)) {
+      setFormError('Tahun sesi mesti 4 digit (cth. 2026).');
+      return;
+    }
+
+    if (sesiBaru && sesiSenarai.some((item) => String(item.tahun) === tahunSesi)) {
+      setFormError(
+        `Sesi ${tahunSesi} sudah wujud. Pilih tahun itu daripada senarai untuk mengaktifkannya.`
+      );
+      return;
+    }
 
     if (formData.tarikhMulaSesi && formData.tarikhTamatSesi && formData.tarikhMulaSesi > formData.tarikhTamatSesi) {
       setFormError('Tarikh tamat sesi mesti selepas tarikh mula sesi.');
@@ -95,16 +189,54 @@ export default function TetapanSection({
     }
 
     setFormError('');
-    onSaveSettings({
+    setSesiBaru(false);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
+
+    const simpan = onSaveSettings({
       ...formData,
+      sesiTahun: tahunSesi,
       sasaranLiputanPeratus: SASARAN_LIPUTAN_PERATUS,
       minimumPegawaiPemeriksa: MINIMUM_PEGAWAI_PEMERIKSA,
     });
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
+    void Promise.resolve(simpan).then(loadSessions);
   };
 
-  const handleReset = () => setFormData(tetapanPiawai);
+  /** Jadikan sesi sejarah sebagai sesi aktif (simpan terus tanpa menunggu butang Simpan). */
+  const handleAktifkanSesi = (sesi: SessionYear) => {
+    if (
+      !confirm(
+        `Aktifkan sesi ${sesi.tahun}? Sesi aktif sekarang (${settings.sesiTahun}) akan ditanda sebagai sejarah.`
+      )
+    ) {
+      return;
+    }
+
+    const next: SystemSettings = {
+      ...formData,
+      sesiTahun: String(sesi.tahun),
+      tarikhMulaSesi: sesi.tarikhMula || `${sesi.tahun}-01-01`,
+      tarikhTamatSesi: sesi.tarikhTamat || `${sesi.tahun}-12-31`,
+      tarikhPraJkpak: sesi.tarikhPraJkpak,
+      sasaranLiputanPeratus: SASARAN_LIPUTAN_PERATUS,
+      minimumPegawaiPemeriksa: MINIMUM_PEGAWAI_PEMERIKSA,
+    };
+
+    setFormData(next);
+    setSesiBaru(false);
+    setFormError('');
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
+
+    const simpan = onSaveSettings(next);
+    void Promise.resolve(simpan).then(loadSessions);
+  };
+
+  const handleReset = () => {
+    setFormData(tetapanPiawai);
+    setSesiBaru(false);
+    setFormError('');
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -112,6 +244,55 @@ export default function TetapanSection({
       if (confirm(`Adakah anda pasti ingin memulihkan pangkalan data daripada fail "${file.name}"? Data sedia ada akan digantikan.`)) {
         onImportBackupJSON(file);
       }
+    }
+  };
+
+  // Muat naik imej peta kampus: pentadbir menanda pin/kotak bangunan pada imej ini
+  // dalam Direktori Lokasi → Peta Bangunan.
+  const handleCampusMapUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setMapError('');
+    setUploadingMap(true);
+    try {
+      const dimensions = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+          resolve({ width: image.naturalWidth, height: image.naturalHeight });
+          URL.revokeObjectURL(url);
+        };
+        image.onerror = () => {
+          reject(new Error('Imej peta tidak dapat dibaca.'));
+          URL.revokeObjectURL(url);
+        };
+        image.src = url;
+      });
+
+      await dataApi.settings.uploadCampusMap(file, dimensions.width, dimensions.height);
+      onReloadData();
+      setMapUploadedNama(file.name);
+    } catch (error: any) {
+      setMapError(error?.message ?? 'Gagal memuat naik imej peta kampus.');
+    } finally {
+      setUploadingMap(false);
+    }
+  };
+
+  const handleCampusMapRemove = async () => {
+    if (!confirm('Buang imej peta kampus? Pin/kotak bangunan pada imej itu tidak lagi dipaparkan.')) return;
+    setMapError('');
+    setUploadingMap(true);
+    try {
+      await dataApi.settings.removeCampusMap();
+      setMapUploadedNama(null);
+      onReloadData();
+    } catch (error: any) {
+      setMapError(error?.message ?? 'Gagal membuang imej peta kampus.');
+    } finally {
+      setUploadingMap(false);
     }
   };
 
@@ -154,7 +335,8 @@ export default function TetapanSection({
                 1. Konfigurasi Sesi & Takwim Pemeriksaan
               </h3>
               <p className="text-xs text-slate-500">
-                Menetapkan tahun sesi aktif, jendela pelaksanaan, dan tarikh sasaran JKPAK.
+                Memilih sesi tahun aktif atau mencipta sesi baharu; sesi tahun terdahulu kekal sebagai
+                rujukan takwim.
               </p>
             </div>
             {kotor ? (
@@ -177,13 +359,49 @@ export default function TetapanSection({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Tahun Sesi Aktif</label>
-              <input
-                type="text"
-                value={formData.sesiTahun}
-                onChange={(e) => setFormData({ ...formData, sesiTahun: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
-              />
-              <span className="text-[10px] text-slate-400 mt-0.5 block">cth: 2026</span>
+              <select
+                value={sesiBaru ? SESI_BAHARU : formData.sesiTahun}
+                onChange={(e) => handlePilihSesi(e.target.value)}
+                disabled={sesiLoading}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white focus:border-amber-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+              >
+                {!formData.sesiTahun && <option value="">— Pilih tahun —</option>}
+                {formData.sesiTahun &&
+                  !sesiSenarai.some((sesi) => String(sesi.tahun) === formData.sesiTahun) && (
+                    <option value={formData.sesiTahun}>
+                      {formData.sesiTahun}
+                      {formData.sesiTahun === settings.sesiTahun
+                        ? ' — Aktif'
+                        : ' — belum didaftarkan'}
+                    </option>
+                  )}
+                {sesiSenarai.map((sesi) => (
+                  <option key={sesi.id} value={String(sesi.tahun)}>
+                    {sesi.tahun} — {sesi.aktif ? 'Aktif' : 'Sejarah'}
+                  </option>
+                ))}
+                <option value={SESI_BAHARU}>＋ Cipta sesi tahun baharu…</option>
+              </select>
+
+              {sesiBaru ? (
+                <>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formData.sesiTahun}
+                    onChange={(e) => handleTahunSesiBaru(e.target.value)}
+                    placeholder="cth: 2027"
+                    className="mt-2 w-full px-3 py-2 border border-amber-400 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
+                  />
+                  <span className="text-[10px] text-amber-700 mt-0.5 block">
+                    Sesi baharu didaftarkan apabila tetapan disimpan.
+                  </span>
+                </>
+              ) : (
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  Pilih tahun untuk rujuk sesi terdahulu; simpan untuk jadikan aktif.
+                </span>
+              )}
             </div>
 
             <div>
@@ -220,6 +438,49 @@ export default function TetapanSection({
             </div>
           </div>
 
+          {sesiSenarai.length > 0 && (
+            <div className="rounded-xl border border-slate-200 overflow-hidden">
+              <div className="flex items-center justify-between bg-slate-50 px-3 py-2 border-b border-slate-200">
+                <span className="text-[11px] font-bold text-slate-700">Sejarah Sesi Tahunan</span>
+                <span className="text-[10px] text-slate-500">{sesiSenarai.length} sesi dalam D1</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {sesiSenarai.map((sesi) => (
+                  <li
+                    key={sesi.id}
+                    className="flex flex-wrap items-center gap-2 px-3 py-2 text-[11px]"
+                  >
+                    <span className="w-12 font-mono font-bold text-slate-900">{sesi.tahun}</span>
+                    <span className="text-slate-600">
+                      {formatTarikhSesi(sesi.tarikhMula)} – {formatTarikhSesi(sesi.tarikhTamat)}
+                    </span>
+                    <span
+                      className={`ml-auto inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
+                        sesi.aktif
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                      }`}
+                    >
+                      {sesi.aktif ? 'Aktif' : 'Sejarah'}
+                    </span>
+                    {!sesi.aktif && (
+                      <button
+                        type="button"
+                        onClick={() => handleAktifkanSesi(sesi)}
+                        className="rounded-lg bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-white transition"
+                      >
+                        Aktifkan
+                      </button>
+                    )}
+                    {!sesi.aktif && !sesiBaru && String(sesi.tahun) === formData.sesiTahun && (
+                      <span className="text-[10px] font-semibold text-amber-700">Dipilih</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {formError && (
             <p className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700">
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -228,7 +489,7 @@ export default function TetapanSection({
           )}
 
           <AnnualCalendarEditor
-            tahun={formData.sesiTahun}
+            tahun={tahunTakwim}
             isAdmin={Boolean(isAdmin)}
             currentRole={currentUser?.role}
             defaultPraJkpak={formData.tarikhPraJkpak}
@@ -424,7 +685,7 @@ export default function TetapanSection({
         {/* Save button bar */}
         <div className="flex items-center justify-between p-4 bg-slate-900 text-white rounded-2xl shadow-sm">
           <div className="text-xs text-slate-300">
-            Perubahan akan disimpan serta-merta ke dalam pangkalan data sesi {formData.sesiTahun}.
+            Perubahan akan disimpan serta-merta ke dalam pangkalan data sesi {tahunTakwim}.
           </div>
 
           <button
@@ -438,7 +699,122 @@ export default function TetapanSection({
 
       </form>
 
-      {/* Section 4: Pengurusan Data & Sandaran */}
+      {/* Section 4: Peta Kampus */}
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center font-bold">
+            <ImageIcon className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+              4. Peta Kampus & Penandaan Bangunan
+            </h3>
+            <p className="text-xs text-slate-500">
+              Muat naik tangkapan peta satelit kampus (PNG/JPG/WEBP). Pentadbir kemudian menanda
+              pin atau kotak setiap bangunan/blok pada imej ini dalam{' '}
+              <strong>Direktori Lokasi &rarr; Peta Bangunan</strong>.
+            </p>
+          </div>
+        </div>
+
+        {mapError && (
+          <p className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            {mapError}
+          </p>
+        )}
+
+        {settings.petaKampusKey ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2 overflow-hidden">
+              <img
+                src={storageFileUrl(settings.petaKampusKey) ?? ''}
+                alt="Peta kampus POLIKU"
+                className="w-full max-h-72 object-contain rounded-lg"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-mono text-slate-500">
+                {settings.petaKampusNama || 'peta-kampus'}
+                {settings.petaKampusLebar && settings.petaKampusTinggi
+                  ? ` • ${settings.petaKampusLebar} × ${settings.petaKampusTinggi} px`
+                  : ''}
+              </span>
+              {isAdmin && (
+                <div className="flex items-center gap-2">
+                  <label className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer flex items-center gap-1.5">
+                    {uploadingMap ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>Ganti Imej</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={uploadingMap}
+                      onChange={handleCampusMapUpload}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleCampusMapRemove}
+                    disabled={uploadingMap}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Buang</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <label
+            className={`flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-xl p-6 text-center transition ${
+              isAdmin
+                ? 'border-slate-300 hover:border-emerald-400 hover:bg-emerald-50/40 cursor-pointer'
+                : 'border-slate-200 bg-slate-50 cursor-not-allowed'
+            }`}
+          >
+            {uploadingMap ? (
+              <Loader2 className="w-7 h-7 text-emerald-600 animate-spin" />
+            ) : (
+              <Upload className="w-7 h-7 text-slate-400" />
+            )}
+            <span className="text-xs font-bold text-slate-700">
+              {isAdmin ? 'Muat naik imej peta kampus' : 'Imej peta kampus belum dimuat naik'}
+            </span>
+            <span className="text-[11px] text-slate-500">
+              PNG, JPG atau WEBP • maksimum 12 MB. Tangkapan skrin Google Maps/Earth sesuai digunakan.
+            </span>
+            {isAdmin && (
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                disabled={uploadingMap}
+                onChange={handleCampusMapUpload}
+              />
+            )}
+          </label>
+        )}
+
+        {mapUploadedNama && (
+          <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            Imej <strong>{mapUploadedNama}</strong> berjaya dimuat naik. Seterusnya tandakan
+            bangunan dalam Direktori Lokasi &rarr; Peta Bangunan.
+          </p>
+        )}
+
+        {!isAdmin && (
+          <p className="text-[11px] text-slate-500">
+            Hanya Pentadbir Sistem boleh mengganti atau membuang imej peta kampus.
+          </p>
+        )}
+      </div>
+
+      {/* Section 5: Pengurusan Data & Sandaran */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
         <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
           <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-800 flex items-center justify-center font-bold">
@@ -446,7 +822,7 @@ export default function TetapanSection({
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-              4. Pengurusan Sandaran & Pangkalan Data (Cloudflare D1 & Local)
+              5. Pengurusan Sandaran & Pangkalan Data (Cloudflare D1 & Local)
             </h3>
             <p className="text-xs text-slate-500">
               Eksport sandaran lengkap, import semula data, atau tetapkan semula kepada set data contoh piawai POLIKU.

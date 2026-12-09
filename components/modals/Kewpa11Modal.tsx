@@ -8,7 +8,7 @@ import {
   Info,
   Upload,
 } from 'lucide-react';
-import { InspectionSchedule, JustifikasiMap, LaporanPraJkpak, PecahanStatus } from '@/lib/types';
+import { InspectionSchedule, JustifikasiMap, LaporanPraJkpak, PecahanStatus, PematuhanElemen, StatusPematuhanElemen, TahapPematuhan } from '@/lib/types';
 import { dataApi } from '@/lib/dataApi';
 import { formatTarikhMY } from '@/lib/tarikh';
 import {
@@ -19,11 +19,22 @@ import {
   jumlahPecahan,
   validatePecahanStatus,
 } from '@/lib/statusAset';
+import {
+  ELEMEN_PEMERIKSAAN,
+  STATUS_PEMATUHAN,
+  TAHAP_PEMATUHAN,
+  binaLaporanPemeriksaan,
+  normalisasiPematuhanElemen,
+  terbitTahapPematuhan,
+  validatePematuhanElemen,
+} from '@/lib/laporanPemeriksaan';
 
 interface Kewpa11ModalProps {
   schedule: InspectionSchedule;
   /** Bukan pemeriksa bertugas → paparan baca-sahaja (laporan & PDF boleh dilihat). */
   readOnly?: boolean;
+  /** Nama institusi untuk pratonton laporan. */
+  namaInstitusi?: string;
   onClose: () => void;
   onSubmit: (scheduleId: string, report: LaporanPraJkpak, kewpa11DocKey: string) => void;
 }
@@ -37,7 +48,7 @@ const WARNA_KAD: Record<string, string> = {
   F: 'border-rose-200 bg-rose-50/40 text-rose-900',
 };
 
-export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSubmit }: Kewpa11ModalProps) {
+export default function Kewpa11Modal({ schedule, readOnly = false, namaInstitusi, onClose, onSubmit }: Kewpa11ModalProps) {
   const existing = schedule.laporanPraJkpak;
   const kuantiti = schedule.kuantiti || 0;
 
@@ -53,11 +64,41 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
   const [uploadName, setUploadName] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [pematuhanElemen, setPematuhanElemen] = useState<PematuhanElemen>(() =>
+    normalisasiPematuhanElemen(existing?.pematuhanElemen)
+  );
+  const [tahapPematuhan, setTahapPematuhan] = useState<TahapPematuhan>(() => {
+    const elemen = normalisasiPematuhanElemen(existing?.pematuhanElemen);
+    return existing?.tahapPematuhan ?? terbitTahapPematuhan(elemen);
+  });
 
   // "Sedang Digunakan" dikira automatik sebagai baki aset.
   const sedangDigunakan = hitungSedangDigunakan(kuantiti, pecahan);
   const pecahanPenuh: PecahanStatus = { ...pecahan, A: sedangDigunakan };
   const jumlah = jumlahPecahan(pecahanPenuh);
+
+  const setElemen = (
+    kunci: keyof PematuhanElemen,
+    patch: Partial<PematuhanElemen[keyof PematuhanElemen]>
+  ) => {
+    const seterusnya = { ...pematuhanElemen, [kunci]: { ...pematuhanElemen[kunci], ...patch } };
+    setPematuhanElemen(seterusnya);
+    setTahapPematuhan(terbitTahapPematuhan(seterusnya));
+  };
+
+  const pratonton = binaLaporanPemeriksaan(
+    {
+      ...schedule,
+      laporanPraJkpak: {
+        ...(schedule.laporanPraJkpak ?? { baik: 0, rosak: 0, usang: 0, hilang: 0 }),
+        pecahan: pecahanPenuh,
+        pematuhanElemen,
+        tahapPematuhan,
+        cadangan: cadangan.trim(),
+      },
+    },
+    { namaInstitusi }
+  );
 
   const setBilangan = (kod: keyof PecahanStatus, nilai: string) => {
     const angka = Math.max(0, parseInt(nilai, 10) || 0);
@@ -105,7 +146,10 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const ralat: string[] = [...validatePecahanStatus(pecahanPenuh)];
+    const ralat: string[] = [
+      ...validatePecahanStatus(pecahanPenuh),
+      ...validatePematuhanElemen(pematuhanElemen),
+    ];
 
     if (!docKey) {
       ralat.push('Sila muat naik borang KEW.PA-11 yang telah ditandatangani (PDF) ke Cloudflare R2.');
@@ -127,6 +171,8 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
       pecahan: pecahanPenuh,
       justifikasi,
       cadangan: cadangan.trim(),
+      pematuhanElemen: normalisasiPematuhanElemen(pematuhanElemen),
+      tahapPematuhan,
       tarikhHantar: new Date().toISOString().slice(0, 10),
       disahkanOleh: `${schedule.pemeriksa1 || 'Pemeriksa 1'} & ${schedule.pemeriksa2 || 'Pemeriksa 2'}`,
     };
@@ -255,6 +301,37 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
                     <p className="text-[10px] text-slate-500">
                       Dihantar: {laporan.tarikhHantar ? formatTarikhMY(laporan.tarikhHantar) : '-'}
                       {laporan.disahkanOleh ? ` · ${laporan.disahkanOleh}` : ''}
+                    </p>
+                  </div>
+                )}
+
+                {laporan.pematuhanElemen && (
+                  <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                      Penemuan elemen PP AM 2.4
+                    </h4>
+                    {ELEMEN_PEMERIKSAAN.map(({ kunci, kod, label }) => {
+                      const penemuan = normalisasiPematuhanElemen(laporan.pematuhanElemen)[kunci];
+                      return (
+                        <div
+                          key={kunci}
+                          className="rounded-lg border border-slate-200 bg-white p-2"
+                        >
+                          <p className="font-bold text-[11px]">
+                            {kod} {label} — {penemuan.status}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {penemuan.catatan || 'Tiada catatan.'}
+                          </p>
+                        </div>
+                      );
+                    })}
+                    <p className="text-[11px] font-bold text-slate-700">
+                      Tahap pematuhan:{' '}
+                      {laporan.tahapPematuhan ??
+                        terbitTahapPematuhan(
+                          normalisasiPematuhanElemen(laporan.pematuhanElemen)
+                        )}
                     </p>
                   </div>
                 )}
@@ -500,6 +577,75 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
             );
           })}
 
+          {/* 2c. Penemuan elemen PP AM 2.4 — wajib bersama muat naik KEW.PA-11 */}
+          <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wide">
+                Penemuan Elemen PP AM 2.4 <span className="text-rose-500">*</span>
+              </h4>
+              <span className="text-[10px] font-semibold text-slate-500">
+                Wajib diisi — laporan tidak boleh dihantar dengan PDF sahaja
+              </span>
+            </div>
+
+            {ELEMEN_PEMERIKSAAN.map(({ kunci, kod, label, keterangan }) => (
+              <div
+                key={kunci}
+                className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-slate-800 text-[11px]">
+                      {kod} {label}
+                    </p>
+                    <p className="text-[10px] text-slate-500">{keterangan}</p>
+                  </div>
+                  <select
+                    value={pematuhanElemen[kunci].status}
+                    onChange={(e) =>
+                      setElemen(kunci, { status: e.target.value as StatusPematuhanElemen })
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold"
+                  >
+                    {STATUS_PEMATUHAN.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  value={pematuhanElemen[kunci].catatan}
+                  onChange={(e) => setElemen(kunci, { catatan: e.target.value })}
+                  placeholder={
+                    pematuhanElemen[kunci].status === 'PATUH'
+                      ? 'Catatan (pilihan)'
+                      : 'Catatan penemuan (wajib)'
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            ))}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+              <label className="text-[11px] font-bold text-slate-700">
+                Tahap pematuhan keseluruhan
+              </label>
+              <select
+                value={tahapPematuhan}
+                onChange={(e) => setTahapPematuhan(e.target.value as TahapPematuhan)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold"
+              >
+                {TAHAP_PEMATUHAN.map((tahap) => (
+                  <option key={tahap} value={tahap}>
+                    {tahap}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           {/* 3. Muat naik imbasan KEW.PA-11 ke Cloudflare R2 */}
           <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-2">
             <label className="block font-bold text-slate-800 text-xs">
@@ -559,6 +705,52 @@ export default function Kewpa11Modal({ schedule, readOnly = false, onClose, onSu
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
+
+          {/* 5. Pratonton laporan (boleh lipat) — semua medan auto daripada rekod jadual */}
+          <details className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+            <summary className="cursor-pointer text-xs font-bold text-slate-800">
+              Pratonton laporan pemeriksaan (A4)
+            </summary>
+            <div className="mt-3 space-y-2 text-[11px] text-slate-700">
+              <div className="border-b border-slate-300 pb-2 text-center">
+                <p className="font-bold uppercase">{pratonton.institusi}</p>
+                <p className="font-semibold">
+                  Laporan Pemeriksaan Aset Alih & Senarai Semak Pematuhan (PP AM 2.4) —{' '}
+                  {pratonton.tahun}
+                </p>
+              </div>
+              <p>
+                <strong>{pratonton.kod}</strong> · {pratonton.jabatan} — {pratonton.lokasi}
+              </p>
+              <p>
+                Tarikh: {pratonton.tarikh} · Pemeriksa: 1. {pratonton.pemeriksa[0].nama} (
+                {pratonton.pemeriksa[0].gred}) · 2. {pratonton.pemeriksa[1].nama} (
+                {pratonton.pemeriksa[1].gred})
+              </p>
+              <p>
+                Diperiksa: {pratonton.jumlahDiperiksa} / {pratonton.jumlahDaftar} unit (
+                {pratonton.peratus})
+              </p>
+              <ul className="space-y-1.5">
+                {pratonton.elemen.map((item) => (
+                  <li key={item.kunci} className="rounded-lg border border-slate-200 bg-white p-2">
+                    <span className="font-bold">
+                      {item.kod} {item.label}
+                    </span>{' '}
+                    — <span className="font-semibold">{item.status}</span>
+                    <p className="text-slate-600">{item.catatan || 'Tiada catatan.'}</p>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                <strong>Syor:</strong> {pratonton.syor}
+              </p>
+              <p>
+                <strong>Tahap pematuhan:</strong> {pratonton.tahap}
+              </p>
+              <p className="italic text-slate-600">{pratonton.rumusan}</p>
+            </div>
+          </details>
 
           <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
             <button

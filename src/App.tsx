@@ -35,14 +35,20 @@ import {
   DepartmentInfo,
   AppointmentSummary,
   RoleAssignment,
+  PublicStats,
+  AssetHealth,
 } from '@/lib/types';
 import { dataApi, EMPTY_SETTINGS, ApiError, type AssetPayload } from '@/lib/dataApi';
 import { ShieldCheck } from 'lucide-react';
 import { NEW_VERSION_EVENT } from '@/lib/versionWatcher';
 import { ringkasLaporan, teksDokumen } from '@/lib/praJkpak';
+import { normalisasiPematuhanElemen, terbitTahapPematuhan } from '@/lib/laporanPemeriksaan';
 import { UNAUTHORIZED_EVENT, clearSession, fetchAuthMeta, getAuthToken, type AuthSession } from '@/lib/authClient';
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 import ForcePasswordModal from '@/components/modals/ForcePasswordModal';
+
+/** Tab yang dibenarkan untuk PELAWAT (pengurusan tertinggi, baca-sahaja). */
+const TAB_PELAWAT = ['home', 'praJkpak', 'pekeliling', 'lokasi', 'jabatan', 'direktori'];
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
@@ -70,12 +76,8 @@ export default function App() {
   // Toast notifications
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
-  const [publicStats, setPublicStats] = useState<{
-    jabatan: number;
-    lokasi: number;
-    jadual: number;
-    pegawai: number;
-  } | null>(null);
+  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
+  const [assetHealth, setAssetHealth] = useState<AssetHealth | null>(null);
 
   const reloadFromD1 = async () => {
     // Tanpa sesi, API menolak data pegawai/lokasi/jadual: muat rujukan awam sahaja.
@@ -94,13 +96,14 @@ export default function App() {
     setPublicStats(null);
     // Muatan utama tidak boleh bergantung pada audit (khusus pentadbir): satu kegagalan
     // tidak boleh menjatuhkan seluruh data.
-    const [departmentList, officerList, locationList, scheduleList, settingsData] =
+    const [departmentList, officerList, locationList, scheduleList, settingsData, assetSummary] =
       await Promise.all([
         dataApi.departments.list(),
         dataApi.officers.list(),
         dataApi.locations.list(),
         dataApi.schedules.list(),
         dataApi.settings.get(),
+        dataApi.assetHealth().catch(() => null),
       ]);
 
     setDepartments(departmentList.filter((department) => department.isOperational !== 0));
@@ -108,6 +111,7 @@ export default function App() {
     setLocations(locationList);
     setSchedules(scheduleList);
     setSettings(settingsData);
+    setAssetHealth(assetSummary);
   };
 
   /** Jejak audit hanya untuk Pentadbir Sistem (API menolak peranan lain dengan 403). */
@@ -267,6 +271,27 @@ export default function App() {
   }, [isSystemAdmin, myAssignments]);
 
   /**
+   * PELAWAT (pengurusan tertinggi) — baca-sahaja: dashboard & kompilasi Pra-JKPAK sahaja.
+   */
+  const isPelawat = useMemo(() => {
+    if (String(currentUser?.role ?? '').includes('Pelawat')) return true;
+    const today = new Date().toISOString().slice(0, 10);
+    return myAssignments.some(
+      (assignment) =>
+        assignment.roleId === 'PELAWAT' &&
+        assignment.status === 'AKTIF' &&
+        assignment.validFrom <= today &&
+        (!assignment.validTo || assignment.validTo >= today)
+    );
+  }, [myAssignments, currentUser?.role]);
+
+  useEffect(() => {
+    if (isPelawat && !TAB_PELAWAT.includes(activeTab)) {
+      setActiveTab('home');
+    }
+  }, [isPelawat, activeTab]);
+
+  /**
    * Laporan KEW.PA-11 hanya boleh diisi oleh Pegawai Pemeriksa yang ditugaskan
    * (atau Pentadbir Sistem); pengguna lain hanya boleh melihat (baca-sahaja).
    */
@@ -296,7 +321,10 @@ export default function App() {
   };
 
   // Print state
-  const [printPreview, setPrintPreview] = useState<'kewpa10' | 'praJkpak' | null>(null);
+  const [printPreview, setPrintPreview] = useState<
+    'kewpa10' | 'praJkpak' | 'laporanPemeriksaan' | null
+  >(null);
+  const [printScheduleId, setPrintScheduleId] = useState<string | null>(null);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ message, type });
@@ -459,7 +487,8 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     dataApi.locations
       .create(newLoc)
       .then(async (saved) => {
-        if (assets?.length) await dataApi.locations.replaceAssets(saved.id, assets);
+        // `assets` diberikan (termasuk senarai kosong) bermaksud KEW.PA-7 baharu menggantikan aset lama.
+        if (assets) await dataApi.locations.replaceAssets(saved.id, assets);
         setLocations((prev) => [saved, ...prev]);
         showToast(`Lokasi "${saved.nama}" (${saved.kodRuang}) berjaya disimpan.`, 'success');
         // Penjaga ruang menjana lantikan PENYELIA_LOKASI — segarkan direktori pegawai.
@@ -472,7 +501,8 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     dataApi.locations
       .update(updatedLoc)
       .then(async (saved) => {
-        if (assets?.length) await dataApi.locations.replaceAssets(saved.id, assets);
+        // `assets` diberikan (termasuk senarai kosong) bermaksud KEW.PA-7 baharu menggantikan aset lama.
+        if (assets) await dataApi.locations.replaceAssets(saved.id, assets);
         setLocations((prev) => prev.map((loc) => (loc.id === saved.id ? saved : loc)));
         showToast(`Maklumat lokasi "${saved.nama}" telah dikemaskini.`, 'success');
         await reloadFromD1();
@@ -502,14 +532,28 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
       const assetPayload = (record.senaraiAset || []).map((asset) => ({
         noSiriPendaftaran: asset.noSiriPendaftaran,
         keteranganAset: asset.keteranganAset,
+        tarikhPenempatan: asset.tarikhPenempatan,
         statusFizikal: asset.statusFizikal,
         kategori: asset.kategori,
       }));
 
+      // KEW.PA-7 tanpa blok pegawai tidak sepatutnya mengosongkan penyelia sedia ada.
+      const hasPegawai = (createdLocation.pegawaiBertanggungjawabList ?? []).some((officer) =>
+        officer.nama?.trim()
+      );
+      const locationPayload: Partial<LocationInfo> = { ...createdLocation };
+      if (!hasPegawai) {
+        delete locationPayload.pegawaiBertanggungjawabList;
+        delete locationPayload.penjaga;
+        delete locationPayload.penjagaJawatan;
+        delete locationPayload.penjagaEmel;
+        delete locationPayload.penjagaTel;
+      }
+
       // Pelayan melakukan upsert ikut kod lokasi: muat naik semula menimpa ruang sedia ada
       // (nama, bangunan/aras, aset, penyelia) tanpa mencipta ruang pendua.
       dataApi.locations
-        .create(createdLocation)
+        .create(locationPayload as LocationInfo)
         .then((saved) => {
           setLocations((prev) => {
             const exists = prev.some((item) => item.id === saved.id);
@@ -545,7 +589,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
   const handleSaveSettings = (newSettings: SystemSettings) => {
     setSettings(newSettings);
 
-    dataApi.settings
+    return dataApi.settings
       .save(newSettings)
       .then((saved) => {
         setSettings({ ...newSettings, ...saved });
@@ -745,6 +789,11 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     setPrintPreview('praJkpak');
   };
 
+  const handlePrintLaporan = (schedule: InspectionSchedule) => {
+    setPrintScheduleId(schedule.id);
+    setPrintPreview('laporanPemeriksaan');
+  };
+
   // CSV Exports
   const handleExportSchedulesCSV = () => {
     let csv = 'Bil,Kod,Jabatan,Lokasi,Kategori,Kuantiti,TarikhMula,TarikhTamat,Pemeriksa1,Pemeriksa2,Penjaga,Status,Catatan\n';
@@ -764,7 +813,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
   const handleExportPraJkpakCSV = () => {
     let csv =
-      'Bil,Jabatan,Lokasi,JumlahAset,A,B,C,D,E,F,DokumenC,DokumenD,DokumenE,DokumenF,SebabB,CadanganPraJKPAK,TarikhHantar\n';
+      'Bil,Jabatan,Lokasi,JumlahAset,A,B,C,D,E,F,DokumenC,DokumenD,DokumenE,DokumenF,SebabB,CadanganPraJKPAK,TarikhHantar,TahapPematuhan,ElemenFizikal,ElemenRekod,ElemenPenyimpanan,CatatanFizikal,CatatanRekod,CatatanPenyimpanan\n';
     const selesai = schedules.filter((s) => s.status === 'Selesai' && s.laporanPraJkpak);
 
     const sel = (nilai: string) => `"${String(nilai).replace(/"/g, '""')}"`;
@@ -776,6 +825,10 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         const item = ringkasan.dokumen.find((dok) => dok.kod === kod);
         return item ? teksDokumen(item) : '';
       };
+      const elemen = ringkasan.elemenLengkap
+        ? normalisasiPematuhanElemen(ringkasan.pematuhanElemen)
+        : null;
+      const tahap = ringkasan.tahapPematuhan ?? (elemen ? terbitTahapPematuhan(elemen) : '');
 
       csv +=
         [
@@ -796,6 +849,13 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           sel(ringkasan.sebabTidakDigunakan),
           sel(ringkasan.cadangan),
           sel(ringkasan.tarikhHantar ?? ''),
+          sel(tahap),
+          sel(elemen?.fizikal.status ?? ''),
+          sel(elemen?.rekod.status ?? ''),
+          sel(elemen?.penyimpanan.status ?? ''),
+          sel(elemen?.fizikal.catatan ?? ''),
+          sel(elemen?.rekod.catatan ?? ''),
+          sel(elemen?.penyimpanan.catatan ?? ''),
         ].join(',') + '\n';
     });
 
@@ -840,7 +900,8 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
   );
 
   // Landing page gate: unauthenticated visitors get the public hero + sign-in form
-  if (showLanding) {
+  // Landing page gate: tiada akses tanpa log masuk (data aset adalah terhad).
+  if (showLanding || (!currentUser && !getAuthToken())) {
     return (
       <>
         {toastNode}
@@ -853,10 +914,6 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           isLoadingData={isLoadingData}
           publicStats={publicStats}
           onLogin={handleAuthSuccess}
-          onGuest={() => {
-            setShowLanding(false);
-            showToast('Anda melayari portal sebagai pelawat. Log masuk untuk mengurus pemeriksaan aset.', 'info');
-          }}
         />
       </>
     );
@@ -873,6 +930,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
         isAdmin={isSystemAdmin}
+        allowedTabs={isPelawat ? TAB_PELAWAT : undefined}
         tahunSesi={settings.sesiTahun}
         onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
         praJkpakCount={praJkpakCount}
@@ -933,9 +991,19 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           {activeTab === 'home' && (
             <HomeSection
               schedules={schedules}
-              onOpenEjas={() => setActiveTab('ejas')}
+              onOpenEjas={() => {
+                if (isPelawat) {
+                  showToast('Akses baca-sahaja: jadual pemeriksaan disembunyikan untuk peranan Pelawat.', 'info');
+                  return;
+                }
+                setActiveTab('ejas');
+              }}
               onOpenPraJkpak={() => setActiveTab('praJkpak')}
               onOpenClaim={() => {
+                if (isPelawat) {
+                  showToast('Akses baca-sahaja: penuntutan slot tidak dibenarkan.', 'info');
+                  return;
+                }
                 if (!currentUser) {
                   showToast('Sila log masuk sebagai Pegawai Pemeriksa atau Penyelaras Aset.', 'info');
                   requireLogin();
@@ -947,6 +1015,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
               tahunSesi={settings.sesiTahun}
               tarikhMulaSesi={settings.tarikhMulaSesi}
               tarikhTamatSesi={settings.tarikhTamatSesi}
+              ringkasanAset={assetHealth}
             />
           )}
 
@@ -994,6 +1063,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
               onOpenPbacModal={() => setShowPbacModal(true)}
               onExportCSV={handleExportSchedulesCSV}
               onPrintKewpa10={handlePrintKewpa10}
+              onPrintLaporan={handlePrintLaporan}
               onShowToast={showToast}
             />
           )}
@@ -1012,6 +1082,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
               onOpenKewpa7Modal={() => setShowKewpa7Modal(true)}
               onShowToast={showToast}
               initialDeptFilter={locationDeptFilter}
+              onRefresh={reloadFromD1}
             />
           )}
 
@@ -1207,6 +1278,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
         isAdmin={isSystemAdmin}
+        allowedTabs={isPelawat ? TAB_PELAWAT : undefined}
         onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
         praJkpakCount={praJkpakCount}
         onOpenClaimModal={() => {
@@ -1293,6 +1365,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         <Kewpa11Modal
           schedule={activeKewpaSchedule}
           readOnly={!canEditKewpa11(activeKewpaSchedule)}
+          namaInstitusi={settings.namaInstitusi}
           onClose={() => {
             setShowKewpaModal(false);
             setActiveKewpaSchedule(null);
@@ -1320,12 +1393,26 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           title={
             printPreview === 'kewpa10'
               ? 'Pratonton KEW.PA-10 — Jadual Pemeriksaan Aset Alih Tahunan'
-              : 'Pratonton Kertas Pembentangan Pra-JKPAK'
+              : printPreview === 'laporanPemeriksaan'
+                ? 'Pratonton Laporan Pemeriksaan Aset Alih (PP AM 2.4)'
+                : 'Pratonton Kertas Pembentangan Pra-JKPAK'
           }
           subtitle="Semak dokumen, kemudian tekan Cetak."
-          onClose={() => setPrintPreview(null)}
+          onClose={() => {
+            setPrintPreview(null);
+            setPrintScheduleId(null);
+          }}
         >
-          <PrintArea mode={printPreview} schedules={schedules} tahun={settings.sesiTahun} />
+          <PrintArea
+            mode={printPreview}
+            schedules={
+              printPreview === 'laporanPemeriksaan'
+                ? schedules.filter((s) => s.id === printScheduleId)
+                : schedules
+            }
+            tahun={settings.sesiTahun}
+            namaInstitusi={settings.namaInstitusi}
+          />
         </PrintPreviewModal>
       )}
 

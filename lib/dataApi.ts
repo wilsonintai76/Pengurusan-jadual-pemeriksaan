@@ -2,6 +2,8 @@ import { API_BASE_URL } from './apiConfig';
 import { UNAUTHORIZED_EVENT, authHeaders } from './authClient';
 import { BELUM_DILANTIK, normalizeRole } from './systemRoles';
 import type {
+  AssetHealth,
+  BuildingInfo,
   CycleAssignment,
   CycleDetail,
   CycleMode,
@@ -14,9 +16,11 @@ import type {
   LocationInfo,
   LockPlanResult,
   PbacAuditLog,
+  PublicStats,
   RoleAssignment,
   RoleAssignmentInput,
   RoleDefinition,
+  SessionYear,
   SystemSettings,
   TenureNotice,
   UserSession,
@@ -400,6 +404,41 @@ export const dataApi = {
     },
   },
 
+  buildings: {
+    list: () => apiFetch<BuildingInfo[]>('/api/buildings'),
+    create: (building: {
+      kod?: string;
+      nama: string;
+      kampusZon: string;
+      mapX?: number;
+      mapY?: number;
+      mapW?: number;
+      mapH?: number;
+    }) =>
+      apiFetch<BuildingInfo>('/api/buildings', {
+        method: 'POST',
+        body: JSON.stringify(building),
+      }),
+    update: (
+      id: string,
+      changes: Partial<{
+        kod: string;
+        nama: string;
+        kampusZon: string;
+        mapX: number | null;
+        mapY: number | null;
+        mapW: number | null;
+        mapH: number | null;
+      }>
+    ) =>
+      apiFetch<BuildingInfo>(`/api/buildings/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(changes),
+      }),
+    remove: (id: string) =>
+      apiFetch<null>(`/api/buildings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+
   locations: {
     list: () => apiFetch<LocationInfo[]>('/api/locations'),
     create: (location: LocationInfo) =>
@@ -601,8 +640,10 @@ export const dataApi = {
     fileUrl: (key: string) => `${API_BASE_URL}/api/storage/file/${encodeURIComponent(key)}`,
   },
 
-  publicStats: async (): Promise<{ jabatan: number; lokasi: number; jadual: number; pegawai: number }> =>
-    await apiFetch<{ jabatan: number; lokasi: number; jadual: number; pegawai: number }>('/api/public/stats'),
+  publicStats: async (): Promise<PublicStats> =>
+    await apiFetch<PublicStats>('/api/public/stats'),
+  assetHealth: async (): Promise<AssetHealth> =>
+    await apiFetch<AssetHealth>('/api/asset-health'),
 
   settings: {
     get: async (): Promise<SystemSettings> => {
@@ -624,6 +665,10 @@ export const dataApi = {
         pegawaiAsetUtama: data.pegawaiAsetUtama ?? '',
         emelUnitAset: data.emelUnitAset ?? '',
         telefonUnitAset: data.telefonUnitAset ?? '',
+        petaKampusKey: data.petaKampusKey,
+        petaKampusNama: data.petaKampusNama,
+        petaKampusLebar: data.petaKampusLebar,
+        petaKampusTinggi: data.petaKampusTinggi,
       };
     },
     save: (settings: SystemSettings) =>
@@ -631,8 +676,44 @@ export const dataApi = {
         method: 'PUT',
         body: JSON.stringify(settings),
       }),
+    /** Senarai sesi tahunan dalam D1 — pilihan tahun aktif & rujukan sejarah. */
+    listSessions: () => apiFetch<SessionYear[]>('/api/settings/sessions'),
+    /** Muat naik imej peta kampus ke R2 (Pentadbir Sistem) — pentadbir menanda bangunan di atasnya. */
+    uploadCampusMap: async (file: File, lebar: number, tinggi: number): Promise<SystemSettings> => {
+      const body = new FormData();
+      body.append('file', file);
+      body.append('lebar', String(lebar));
+      body.append('tinggi', String(tinggi));
+
+      const response = await fetch(`${API_BASE_URL}/api/settings/campus-map`, {
+        method: 'POST',
+        headers: { ...authHeaders() },
+        body,
+      });
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
+      const payload: any = await response.json().catch(() => null);
+      if (!response.ok || payload?.success === false) {
+        throw new ApiError(
+          payload?.message || `Ralat memuat naik peta (${response.status})`,
+          response.status,
+          payload?.code,
+          payload
+        );
+      }
+      return payload?.data as SystemSettings;
+    },
+    removeCampusMap: () =>
+      apiFetch<SystemSettings>('/api/settings/campus-map', { method: 'DELETE' }),
   },
 };
+
+/** URL fail R2 melalui Worker (imej peta kampus dan dokumen lain). */
+export function storageFileUrl(key?: string | null): string | null {
+  if (!key) return null;
+  return `${API_BASE_URL}/api/storage/file/${encodeURIComponent(key)}`;
+}
 
 export const EMPTY_SETTINGS: SystemSettings = {
   sesiTahun: '',

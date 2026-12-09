@@ -156,6 +156,54 @@ if (!frontendOnly) {
         'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-11-03-buang-peranan-pensyarah.sql'
       );
     }
+    // Buang koordinat GPS (peta kini guna imej kampus).
+    const gpsColumns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(locations)"',
+      { capture: true }
+    );
+    if (/"name"\s*:\s*"latitude"/.test(gpsColumns)) {
+      console.log('\u25b8 Migrasi: buang koordinat GPS (locations & buildings)\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-08-buang-koordinat-gps.sql'
+      );
+    }
+
+    // Kedudukan bangunan pada imej peta kampus (pin/kotak).
+    const buildingColumns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(buildings)"',
+      { capture: true }
+    );
+    if (!/"name"\s*:\s*"map_x"/.test(buildingColumns)) {
+      console.log('\u25b8 Migrasi: kedudukan pin/kotak bangunan pada peta kampus\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-08-building-map-shape.sql'
+      );
+    }
+
+    // Laporan digital PP AM 2.4: penemuan elemen + tahap pematuhan bersama KEW.PA-11.
+    const laporanColumns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(inspection_reports)"',
+      { capture: true }
+    );
+    if (!/"name"\s*:\s*"pematuhan_elemen"/.test(laporanColumns)) {
+      console.log('\u25b8 Migrasi: penemuan elemen PP AM 2.4 (laporan KEW.PA-11)\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-09-laporan-pematuhan.sql'
+      );
+    }
+
+    // Peranan PELAWAT (pengurusan tertinggi, baca-sahaja).
+    const pelawatRole = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM roles WHERE id = \'PELAWAT\'"',
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*1/.test(pelawatRole)) {
+      console.log('\u25b8 Migrasi: peranan PELAWAT (pengurusan tertinggi)\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-09-peranan-pelawat.sql'
+      );
+    }
+
     console.log('▶ Migrasi skema D1 (remote)…');
     run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql'

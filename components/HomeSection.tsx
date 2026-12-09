@@ -20,7 +20,7 @@ import {
   X,
   Bell
 } from 'lucide-react';
-import { InspectionSchedule } from '@/lib/types';
+import { InspectionSchedule, AssetHealth } from '@/lib/types';
 import { 
   D3StatusDonutChart, 
   D3DepartmentBarChart, 
@@ -39,6 +39,8 @@ interface HomeSectionProps {
   tahunSesi?: string;
   tarikhMulaSesi?: string;
   tarikhTamatSesi?: string;
+  /** Kiraan status aset berdaftar untuk pelawat tanpa akses jadual. */
+  ringkasanAset?: AssetHealth | null;
 }
 
 export default function HomeSection({
@@ -50,6 +52,7 @@ export default function HomeSection({
   tahunSesi,
   tarikhMulaSesi,
   tarikhTamatSesi,
+  ringkasanAset,
 }: HomeSectionProps) {
   const [showOverdueToast, setShowOverdueToast] = React.useState<boolean>(true);
   const [calendarMode, setCalendarMode] = React.useState<'fullMonth' | 'urgent7Days'>('fullMonth');
@@ -392,7 +395,11 @@ export default function HomeSection({
       </div>
 
       {/* 4. D3 Asset Health & Physical Condition Meter */}
-      <D3AssetHealthChart schedules={schedules} />
+      <D3AssetHealthChart
+        schedules={schedules}
+        tahunSesi={tahunAktif}
+        ringkasanAset={ringkasanAset}
+      />
 
       {/* 4.4. Takwim sesi: sumber tunggal daripada Tetapan (tarikh sesi + takwim tahunan) dan jadual pemeriksaan */}
       {/* 4.5. Extended Takwim & Kalendar Pemeriksaan: Full-Month View & 7-Day Urgency Window */}

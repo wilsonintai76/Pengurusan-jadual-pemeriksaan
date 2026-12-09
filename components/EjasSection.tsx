@@ -18,7 +18,6 @@ import {
   FileCheck,
   Building2,
   CalendarCheck2,
-  MapPin,
   X
 } from 'lucide-react';
 import { InspectionSchedule, UserSession, InspectionStatus } from '@/lib/types';
@@ -36,6 +35,7 @@ interface EjasSectionProps {
   onDeleteSchedule: (id: string) => void;
   onOpenClaimModal: () => void;
   onOpenKewpa11Modal: (schedule: InspectionSchedule) => void;
+  onPrintLaporan: (schedule: InspectionSchedule) => void;
   onOpenCrossModal: () => void;
   onOpenPbacModal: () => void;
   onExportCSV: () => void;
@@ -51,6 +51,7 @@ export default function EjasSection({
   onDeleteSchedule,
   onOpenClaimModal,
   onOpenKewpa11Modal,
+  onPrintLaporan,
   onOpenCrossModal,
   onOpenPbacModal,
   onExportCSV,
@@ -501,22 +502,6 @@ export default function EjasSection({
                               </span>
                             </span>
                           ))}
-                          {item.latitude && item.longitude ? (
-                            <a
-                              href={`https://www.google.com/maps?q=${item.latitude},${item.longitude}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Buka lokasi GPS dalam peta"
-                              className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-mono text-sky-700 hover:text-sky-900 hover:underline"
-                            >
-                              <MapPin className="w-3 h-3" />
-                              {Number(item.latitude).toFixed(5)}, {Number(item.longitude).toFixed(5)}
-                            </a>
-                          ) : (
-                            <span className="mt-0.5 block text-[10px] text-slate-400">
-                              GPS belum ditetapkan
-                            </span>
-                          )}
                         </div>
                       </td>
 
@@ -593,6 +578,20 @@ export default function EjasSection({
                           >
                             <FileCheck className="w-3.5 h-3.5" />
                             <span>KEW.PA-11</span>
+                          </button>
+
+                          <button
+                            onClick={() => onPrintLaporan(item)}
+                            disabled={!item.laporanPraJkpak}
+                            title={
+                              item.laporanPraJkpak
+                                ? 'Pratonton & cetak laporan pemeriksaan'
+                                : 'Laporan KEW.PA-11 belum diisi'
+                            }
+                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white transition flex items-center gap-1 shadow-2xs"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Laporan</span>
                           </button>
 
                           <button
@@ -808,12 +807,22 @@ export default function EjasSection({
 
                     <div className="pt-1 flex items-center justify-between text-[11px]">
                       <span className="text-slate-400 text-[10px]">KEW.PA-11 Disahkan</span>
-                      <button
-                        onClick={() => onOpenKewpa11Modal(item)}
-                        className="text-emerald-700 font-bold hover:underline"
-                      >
-                        Semak &rarr;
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {item.laporanPraJkpak && (
+                          <button
+                            onClick={() => onPrintLaporan(item)}
+                            className="text-sky-700 font-bold hover:underline"
+                          >
+                            Laporan
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onOpenKewpa11Modal(item)}
+                          className="text-emerald-700 font-bold hover:underline"
+                        >
+                          Semak &rarr;
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}

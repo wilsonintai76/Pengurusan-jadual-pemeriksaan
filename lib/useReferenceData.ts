@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { dataApi } from './dataApi';
-import type { DepartmentInfo, LocationInfo, UserSession } from './types';
+import type { BuildingInfo, DepartmentInfo, LocationInfo, UserSession } from './types';
 
 let departmentsRequest: Promise<DepartmentInfo[]> | null = null;
 
@@ -96,6 +96,29 @@ export function useLocations(): LocationInfo[] {
   }, []);
 
   return locations;
+}
+
+/** Bangunan/blok kampus berdaftar — pilihan untuk medan "Bangunan / Blok" borang lokasi. */
+export function useBuildings(): BuildingInfo[] {
+  const [buildings, setBuildings] = useState<BuildingInfo[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    dataApi.buildings
+      .list()
+      .then((list) => {
+        if (active) setBuildings(list);
+      })
+      .catch((error) => {
+        console.error('Gagal memuatkan senarai bangunan:', error);
+        if (active) setBuildings([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return buildings;
 }
 
 /** PBAC cross-inspection pairing derived from `departments.cross_partner_id`. */

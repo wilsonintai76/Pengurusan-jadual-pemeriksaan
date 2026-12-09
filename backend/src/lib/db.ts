@@ -89,9 +89,7 @@ export async function resolveAssetCategoryId(
 /** Resolves a building by id, code or name, creating one when it is new. */
 export async function ensureBuildingId(
   db: DB,
-  value: string | null | undefined,
-  latitude: number,
-  longitude: number
+  value: string | null | undefined
 ): Promise<string> {
   const trimmed = value?.trim();
   if (trimmed) {
@@ -109,10 +107,10 @@ export async function ensureBuildingId(
   const id = `BGN-${Date.now().toString(36).toUpperCase()}`;
   await db
     .prepare(
-      `INSERT INTO buildings (id, kod, nama, kampus_zon, default_latitude, default_longitude)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO buildings (id, kod, nama, kampus_zon)
+       VALUES (?, ?, ?, ?)`
     )
-    .bind(id, id, trimmed || 'Bangunan Tidak Dinyatakan', 'Zon Lain', latitude, longitude)
+    .bind(id, id, trimmed || 'Bangunan Tidak Dinyatakan', 'Zon Lain')
     .run();
 
   return id;

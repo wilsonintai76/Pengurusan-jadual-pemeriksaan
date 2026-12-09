@@ -42,8 +42,6 @@ export interface LocationRecord {
   jadualId?: string;
   kewpa7TerkiniId?: string;
   tarikhKemaskiniKewpa7?: string;
-  latitude: number;
-  longitude: number;
 }
 
 export interface ScheduleRecord {
@@ -66,6 +64,11 @@ export interface ScheduleRecord {
   catatan?: string;
   kewpa11DocKey?: string;
   laporanPraJkpak?: any;
+  tahun?: number;
+  pemeriksa1Gred?: string;
+  pemeriksa2Gred?: string;
+  disahkanOleh?: string;
+  tarikhPengesahan?: string;
   createdBy?: string;
   createdAt?: string;
 }
@@ -82,4 +85,9 @@ export interface SystemSettingsRecord {
   enforceCustodianGuard: boolean;
   enforceMaintenanceJustification: boolean;
   namaInstitusi: string;
+  /** Imej peta kampus (R2) untuk penetapan pin/kotak bangunan. */
+  petaKampusKey?: string;
+  petaKampusNama?: string;
+  petaKampusLebar?: number;
+  petaKampusTinggi?: number;
 }

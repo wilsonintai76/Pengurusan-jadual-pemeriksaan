@@ -52,6 +52,11 @@ export const ROLE_SCOPE_POLICY: Record<string, RoleScopePolicy> = {
     lalai: 'GLOBAL',
     nota: 'Global: semua jabatan/unit. Jabatan: pentadbir bagi jabatan/unit sendiri sahaja.',
   },
+  PELAWAT: {
+    dibenarkan: ['GLOBAL'],
+    lalai: 'GLOBAL',
+    nota: 'Pengurusan tertinggi: akses baca-sahaja seluruh POLIKU (dashboard & kompilasi Pra-JKPAK).',
+  },
 };
 
 /** Polisi lalai bagi peranan yang tidak tersenarai (ikut takrif peranan pada Worker). */

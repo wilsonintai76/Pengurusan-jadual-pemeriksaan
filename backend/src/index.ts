@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { Bindings } from './types';
 import { locationsRoute } from './routes/locations';
+import { buildingsRoute } from './routes/buildings';
 import { schedulesRoute } from './routes/schedules';
 import { kewpa7Route } from './routes/kewpa7';
 import { settingsRoute } from './routes/settings';
@@ -75,6 +76,7 @@ const PROTECTED_READ_PREFIXES = [
   '/api/schedules',
   '/api/cycles',
   '/api/kewpa7',
+  '/api/asset-health',
 ];
 
 app.use('/api/*', async (c, next) => {
@@ -111,6 +113,38 @@ app.get('/api/public/stats', async (c) => {
     count('officers'),
   ]);
   return c.json({ success: true, data: { jabatan, lokasi, jadual, pegawai } });
+});
+
+/**
+ * Kiraan status fizikal aset berdaftar (`assets.status_fizikal`).
+ * Berautentikasi: data aset tidak didedahkan kepada orang awam.
+ */
+app.get('/api/asset-health', async (c) => {
+  const aset = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS jumlah,
+            SUM(CASE WHEN lower(status_fizikal) = 'baik' THEN 1 ELSE 0 END) AS baik,
+            SUM(CASE WHEN lower(status_fizikal) = 'rosak' THEN 1 ELSE 0 END) AS rosak,
+            SUM(CASE WHEN lower(status_fizikal) = 'usang' THEN 1 ELSE 0 END) AS usang,
+            SUM(CASE WHEN lower(status_fizikal) = 'hilang' THEN 1 ELSE 0 END) AS hilang
+       FROM assets`
+  ).first<{
+    jumlah: number;
+    baik: number | null;
+    rosak: number | null;
+    usang: number | null;
+    hilang: number | null;
+  }>();
+
+  return c.json({
+    success: true,
+    data: {
+      jumlah: Number(aset?.jumlah) || 0,
+      baik: Number(aset?.baik) || 0,
+      rosak: Number(aset?.rosak) || 0,
+      usang: Number(aset?.usang) || 0,
+      hilang: Number(aset?.hilang) || 0,
+    },
+  });
 });
 
 /**
@@ -152,6 +186,7 @@ const routes = app
   .route('/api/notices', noticesRoute)
   .route('/api/calendar', calendarRoute)
   .route('/api/locations', locationsRoute)
+  .route('/api/buildings', buildingsRoute)
   .route('/api/schedules', schedulesRoute)
   .route('/api/departments', departmentsRoute)
   .route('/api/officers', officersRoute)

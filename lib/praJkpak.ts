@@ -1,4 +1,11 @@
-import type { JustifikasiMap, LaporanPraJkpak, PecahanStatus } from './types';
+import type {
+  InspectionSchedule,
+  JustifikasiMap,
+  LaporanPraJkpak,
+  PematuhanElemen,
+  PecahanStatus,
+  TahapPematuhan,
+} from './types';
 
 /** Status yang merekodkan dokumen sokongan (selaras KEW.PA-11). */
 export type KodDokumen = 'C' | 'D' | 'E' | 'F';
@@ -27,6 +34,12 @@ export interface RingkasanPraJkpak {
   tarikhHantar?: string;
   /** `true` apabila laporan masih menggunakan 4 kategori warisan (tiada pecahan A–F). */
   warisan: boolean;
+  /** Penemuan tiga elemen PP AM 2.4 (kosong untuk laporan lama). */
+  pematuhanElemen?: PematuhanElemen;
+  /** Tahap pematuhan tersimpan; kosong = belum dinilai. */
+  tahapPematuhan?: TahapPematuhan;
+  /** `true` apabila penemuan elemen sudah diisi oleh pemeriksa. */
+  elemenLengkap: boolean;
 }
 
 export const LABEL_STATUS: Record<keyof PecahanStatus, string> = {
@@ -100,6 +113,47 @@ export function jumlahPecahanAset(pecahan: PecahanStatus): number {
   );
 }
 
+export interface StatusAsetAgregat {
+  /** Jumlah aset berdaftar bagi jadual dalam skop (sesi dipilih). */
+  total: number;
+  pecahan: PecahanStatus;
+  diperiksa: number;
+  belumDiperiksa: number;
+}
+
+/**
+ * Agregat A–F bagi satu sesi. Jadual sesi lain tidak dijumlahkan supaya aset
+ * yang sama tidak dikira berulang kali merentas tahun.
+ */
+export function agregatStatusAset(
+  schedules: InspectionSchedule[],
+  tahun?: number | null
+): StatusAsetAgregat {
+  const skop = tahun
+    ? schedules.filter((s) => !s.tahun || s.tahun === tahun)
+    : schedules;
+
+  const pecahan: PecahanStatus = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
+  let total = 0;
+
+  skop.forEach((s) => {
+    total += s.kuantiti || 0;
+    if (!s.laporanPraJkpak) return;
+    const { pecahan: akaun } = pecahanDaripadaLaporan(s.laporanPraJkpak);
+    (['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((kod) => {
+      pecahan[kod] += angka(akaun[kod]);
+    });
+  });
+
+  const diperiksa = jumlahPecahanAset(pecahan);
+  return {
+    total,
+    pecahan,
+    diperiksa,
+    belumDiperiksa: Math.max(0, total - diperiksa),
+  };
+}
+
 export function ringkasLaporan(laporan?: LaporanPraJkpak | null): RingkasanPraJkpak {
   const { pecahan, warisan } = pecahanDaripadaLaporan(laporan);
   const justifikasi = (laporan?.justifikasi ?? {}) as JustifikasiMap;
@@ -127,6 +181,9 @@ export function ringkasLaporan(laporan?: LaporanPraJkpak | null): RingkasanPraJk
     cadangan: String(laporan?.cadangan ?? '').trim(),
     tarikhHantar: laporan?.tarikhHantar,
     warisan,
+    pematuhanElemen: laporan?.pematuhanElemen,
+    tahapPematuhan: laporan?.tahapPematuhan,
+    elemenLengkap: Boolean(laporan?.pematuhanElemen),
   };
 }
 

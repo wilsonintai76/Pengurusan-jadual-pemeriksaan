@@ -63,10 +63,15 @@ export default function Kewpa7UploadModal({
     id: string;
     kodRuang: string;
     nama: string;
+    /** Kod jabatan sedia ada — mengekalkan pemilik ruang semasa muat naik semula KEW.PA-7. */
+    jabatan?: string;
   } | null>(null);
   const [r2Key, setR2Key] = useState<string>('');
   const [queue, setQueue] = useState<
-    Array<{ data: any; matched: { id: string; kodRuang: string; nama: string } | null }>
+    Array<{
+      data: any;
+      matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
+    }>
   >([]);
   const [queueIndex, setQueueIndex] = useState(0);
   /**
@@ -173,7 +178,7 @@ export default function Kewpa7UploadModal({
   // Process File Upload via API
   const applyEntry = (
     d: any,
-    matched: { id: string; kodRuang: string; nama: string } | null
+    matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null
   ) => {
     setFormData({
       bahagian: d.bahagian || '',
@@ -183,6 +188,9 @@ export default function Kewpa7UploadModal({
       senaraiAset: d.senaraiAset || [],
     });
     setMatchedLocation(matched);
+    // Ruang sedia ada: kekalkan jabatan pemiliknya supaya muat naik semula KEW.PA-7
+    // tidak memindahkan ruang ke jabatan lalai secara tidak sengaja.
+    if (matched?.jabatan) setSelectedDeptCode(matched.jabatan);
   };
 
   const setDiagnosticFrom = (payload: any) =>
@@ -241,7 +249,10 @@ export default function Kewpa7UploadModal({
       }
 
       if (payload?.success && payload.data) {
-        const entries: Array<{ data: any; matched: { id: string; kodRuang: string; nama: string } | null }> =
+        const entries: Array<{
+          data: any;
+          matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
+        }> =
           Array.isArray(payload.lokasiList) && payload.lokasiList.length > 1
             ? payload.lokasiList.map((item: any) => ({ data: item.data, matched: item.matchedLocation ?? null }))
             : [{ data: payload.data, matched: payload.matchedLocation ?? null }];

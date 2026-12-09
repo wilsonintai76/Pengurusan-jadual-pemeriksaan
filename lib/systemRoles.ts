@@ -30,6 +30,12 @@ export const SYSTEM_ROLES: RoleMeta[] = [
   { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi (PL)', short: 'PL', kategori: 'JAWATAN' },
   { id: 'PEMERIKSA', label: 'Pegawai Pemeriksa (PP)', short: 'PP', kategori: 'LANTIKAN' },
   { id: 'PENTADBIR_SISTEM', label: 'Pentadbir Sistem', short: 'PS', kategori: 'LANTIKAN' },
+  {
+    id: 'PELAWAT',
+    label: 'Pelawat Pengurusan (Baca-Sahaja)',
+    short: 'PLW',
+    kategori: 'LANTIKAN',
+  },
 ];
 
 /** Semua label peranan (untuk normalisasi / paparan). */
@@ -81,6 +87,10 @@ const LEGACY_ALIASES: Record<string, string> = {
   pp: 'PEMERIKSA',
   'pentadbir sistem': 'PENTADBIR_SISTEM',
   ps: 'PENTADBIR_SISTEM',
+  pelawat: 'PELAWAT',
+  'pelawat pengurusan': 'PELAWAT',
+  'pelawat pengurusan (baca-sahaja)': 'PELAWAT',
+  plw: 'PELAWAT',
 };
 
 /** Id peranan (KETUA_JABATAN, …) daripada label lama/baharu. */

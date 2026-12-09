@@ -68,6 +68,13 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     defaultTenureMonths: null,
     kategori: 'LANTIKAN',
   },
+  {
+    id: 'PELAWAT',
+    nama: 'Pelawat Pengurusan (Baca-Sahaja)',
+    scopeType: 'GLOBAL',
+    defaultTenureMonths: null,
+    kategori: 'LANTIKAN',
+  },
 ];
 
 /** Jawatan sah untuk pendaftaran pegawai (PP dikecualikan — melalui lantikan). */
@@ -109,6 +116,10 @@ const LEGACY_ROLE_MAP: Record<string, string> = {
   kp: 'KETUA_PROGRAM',
   'pentadbir sistem': 'PENTADBIR_SISTEM',
   ps: 'PENTADBIR_SISTEM',
+  pelawat: 'PELAWAT',
+  'pelawat pengurusan': 'PELAWAT',
+  'pelawat pengurusan (baca-sahaja)': 'PELAWAT',
+  'pengurusan tertinggi': 'PELAWAT',
 };
 
 export function resolveRoleId(value?: string | null): string | null {
@@ -166,6 +177,7 @@ export const PRIMARY_ROLE_PRECEDENCE = [
   'PENOLONG_PEGAWAI_ASET',
   'PENYELIA_LOKASI',
   'PEMERIKSA',
+  'PELAWAT',
 ] as const;
 
 export type RoleLabelSource = { roleId: string; roleName: string };

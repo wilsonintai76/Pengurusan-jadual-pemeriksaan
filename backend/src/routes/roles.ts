@@ -27,6 +27,7 @@ const ROLE_SCOPE_POLICY: Record<string, ScopeType[]> = {
   PENYELIA_LOKASI: ['LOCATION'],
   PEMERIKSA: ['GLOBAL', 'DEPARTMENT'],
   PENTADBIR_SISTEM: ['GLOBAL', 'DEPARTMENT'],
+  PELAWAT: ['GLOBAL'],
 };
 
 function skopDibenarkan(roleId: string, fallback: ScopeType): ScopeType[] {

@@ -13,9 +13,6 @@ import {
   resolveStatusId,
 } from '../lib/db';
 
-const DEFAULT_LATITUDE = 1.621425;
-const DEFAULT_LONGITUDE = 110.32358;
-
 interface LocationRow {
   id: string;
   kodRuang: string;
@@ -27,8 +24,6 @@ interface LocationRow {
   aras: string;
   kumpulanAras: string | null;
   kumpulanNama: string | null;
-  latitude: number;
-  longitude: number;
   statusPemeriksaan: string;
   tarikhTerakhirDiperiksa: string | null;
   anggaranAset: number;
@@ -110,8 +105,6 @@ function mapLocation(row: LocationRow, officers: PegawaiBertanggungjawab[]): Loc
     jadualId: row.jadualId ?? undefined,
     kewpa7TerkiniId: row.kewpa7TerkiniId ?? undefined,
     tarikhKemaskiniKewpa7: row.tarikhKemaskiniKewpa7 ?? undefined,
-    latitude: Number(row.latitude) || DEFAULT_LATITUDE,
-    longitude: Number(row.longitude) || DEFAULT_LONGITUDE,
     pegawaiBertanggungjawabList: assignedOfficers,
   };
 }
@@ -296,6 +289,10 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
     try {
       const body = await c.req.json();
       const inputs = custodianInputs(body);
+      // Muat naik KEW.PA-7 tanpa blok pegawai tidak sepatutnya mengosongkan penyelia sedia ada.
+      // Hanya selaraskan penjaga apabila klien menghantar medan pegawai secara eksplisit.
+      const hasCustodianInput =
+        Array.isArray(body.pegawaiBertanggungjawabList) || body.penjaga !== undefined;
 
       if (!body.kodRuang || !body.nama || !body.jabatan) {
         return c.json(
@@ -332,10 +329,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         );
       }
 
-      const latitude = typeof body.latitude === 'number' ? body.latitude : DEFAULT_LATITUDE;
-      const longitude = typeof body.longitude === 'number' ? body.longitude : DEFAULT_LONGITUDE;
-
-      const buildingId = await ensureBuildingId(c.env.DB, body.bangunan, latitude, longitude);
+      const buildingId = await ensureBuildingId(c.env.DB, body.bangunan);
       const categoryId = await resolveRoomCategoryId(c.env.DB, body.kategoriRuang);
       const statusId = await resolveStatusId(c.env.DB, body.statusPemeriksaan);
 
@@ -385,8 +379,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         await c.env.DB.prepare(
           `UPDATE locations
               SET kod_ruang = ?, nama = ?, department_id = ?, building_id = ?, aras = ?,
-                  category_id = ?, latitude = ?, longitude = ?,
-                  kumpulan_aras = ?, kumpulan_nama = ?, updated_at = datetime('now')
+                  category_id = ?, kumpulan_aras = ?, kumpulan_nama = ?, updated_at = datetime('now')
             WHERE id = ?`
         )
           .bind(
@@ -396,8 +389,6 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
             buildingId,
             body.aras || 'Aras 1',
             categoryId,
-            latitude,
-            longitude,
             kumpulan?.kunci ?? null,
             kumpulan?.nama ?? null,
             id
@@ -407,8 +398,8 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         await c.env.DB.prepare(
           `INSERT INTO locations (
             id, kod_ruang, nama, department_id, building_id, aras, category_id,
-            status_id, tarikh_terakhir_diperiksa, latitude, longitude, kumpulan_aras, kumpulan_nama
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            status_id, tarikh_terakhir_diperiksa, kumpulan_aras, kumpulan_nama
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
           .bind(
             id,
@@ -420,15 +411,15 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
             categoryId,
             statusId,
             body.tarikhTerakhirDiperiksa || null,
-            latitude,
-            longitude,
             kumpulan?.kunci ?? null,
             kumpulan?.nama ?? null
           )
           .run();
       }
 
-      await syncCustodians(c.env.DB, id, departmentId, inputs);
+      if (hasCustodianInput) {
+        await syncCustodians(c.env.DB, id, departmentId, inputs);
+      }
 
       const row = await c.env.DB.prepare('SELECT * FROM v_locations_full WHERE id = ?')
         .bind(id)
@@ -506,7 +497,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
 
       const current = await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?')
         .bind(id)
-        .first<{ id: string; department_id: string; latitude: number; longitude: number }>();
+        .first<{ id: string; department_id: string }>();
 
       if (!current) {
         return c.json({ success: false, message: 'Lokasi tidak dijumpai' }, 404);
@@ -534,13 +525,6 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         );
       }
 
-      const latitude =
-        typeof body.latitude === 'number' ? body.latitude : Number(current.latitude) || DEFAULT_LATITUDE;
-      const longitude =
-        typeof body.longitude === 'number'
-          ? body.longitude
-          : Number(current.longitude) || DEFAULT_LONGITUDE;
-
       const assignments: string[] = [];
       const params: unknown[] = [];
       const set = (column: string, value: unknown) => {
@@ -554,11 +538,6 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
       if (body.tarikhTerakhirDiperiksa !== undefined) {
         set('tarikh_terakhir_diperiksa', body.tarikhTerakhirDiperiksa || null);
       }
-      if (body.latitude !== undefined || body.longitude !== undefined) {
-        set('latitude', latitude);
-        set('longitude', longitude);
-      }
-
       let departmentId = current.department_id;
 
       if (body.jabatan !== undefined) {
@@ -581,7 +560,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
       }
 
       if (body.bangunan !== undefined) {
-        set('building_id', await ensureBuildingId(c.env.DB, body.bangunan, latitude, longitude));
+        set('building_id', await ensureBuildingId(c.env.DB, body.bangunan));
       }
 
       if (body.kategoriRuang !== undefined) {

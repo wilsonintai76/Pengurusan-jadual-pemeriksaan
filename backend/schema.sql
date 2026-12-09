@@ -28,8 +28,12 @@ CREATE TABLE IF NOT EXISTS buildings (
   kod TEXT NOT NULL UNIQUE,                  -- cth: 'BGN-E'
   nama TEXT NOT NULL,                        -- cth: 'Blok E (Teknologi Maklumat)'
   kampus_zon TEXT NOT NULL,                  -- cth: 'Zon Akademik Timur'
-  default_latitude REAL NOT NULL,            -- cth: 1.621810
-  default_longitude REAL NOT NULL,           -- cth: 110.324100
+  -- Kedudukan pada imej peta kampus (peratus 0–100 dari kiri atas).
+  -- map_w/map_h = saiz kotak; NULL/0 bermakna pin sahaja.
+  map_x REAL,
+  map_y REAL,
+  map_w REAL,
+  map_h REAL,
   created_at TEXT DEFAULT (datetime('now'))
 );
 
@@ -92,8 +96,6 @@ CREATE TABLE IF NOT EXISTS locations (
   category_id TEXT NOT NULL,                 -- FK ke room_categories
   status_id TEXT NOT NULL DEFAULT 'BELUM_MULA', -- FK ke inspection_statuses
   tarikh_terakhir_diperiksa TEXT,
-  latitude REAL NOT NULL,                    -- Koordinat GPS tepat ruang
-  longitude REAL NOT NULL,                   -- Koordinat GPS tepat ruang
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now')),
   FOREIGN KEY (department_id) REFERENCES departments(id),
@@ -212,6 +214,8 @@ CREATE TABLE IF NOT EXISTS inspection_reports (
   bil_hilang INTEGER NOT NULL DEFAULT 0,
   justifikasi_kerosakan TEXT,
   syor_tindakan TEXT,
+  pematuhan_elemen TEXT,                     -- JSON penemuan 3 elemen PP AM 2.4
+  tahap_pematuhan TEXT,                      -- CEMERLANG|BAIK|MEMUASKAN|KURANG MEMUASKAN
   disahkan_oleh_id TEXT,
   tarikh_pengesahan TEXT,
   created_at TEXT DEFAULT (datetime('now')),
@@ -324,7 +328,8 @@ INSERT INTO roles (id, nama, scope_type, default_tenure_months, keterangan) VALU
   ('PENOLONG_PEGAWAI_ASET', 'Penolong Pegawai Aset Jabatan/Unit (PPAJ/PPAU)', 'DEPARTMENT', NULL, 'Penolong pegawai aset jabatan/unit pemilik aset.'),
   ('PENYELIA_LOKASI', 'Penyelia Lokasi (PL)', 'LOCATION', NULL, 'Pegawai penjaga/pengawal ruang aset (KEW.PA-7).'),
   ('PEMERIKSA', 'Pegawai Pemeriksa (PP)', 'GLOBAL', 24, 'LANTIKAN pemeriksa fizikal aset (1PP AM 2.4). Tempoh 2 tahun, boleh diperbaharui.'),
-  ('PENTADBIR_SISTEM', 'Pentadbir Sistem', 'GLOBAL', NULL, 'Pentadbir sistem (superadmin) — unit SISTEM, bukan unit operasi.')
+  ('PENTADBIR_SISTEM', 'Pentadbir Sistem', 'GLOBAL', NULL, 'Pentadbir sistem (superadmin) — unit SISTEM, bukan unit operasi.'),
+  ('PELAWAT', 'Pelawat Pengurusan (Baca-Sahaja)', 'GLOBAL', NULL, 'Pengurusan tertinggi (Pengarah/Timbalan Pengarah): akses baca-sahaja kepada dashboard & kompilasi Pra-JKPAK.')
 ON CONFLICT(id) DO UPDATE SET
   nama = excluded.nama,
   scope_type = excluded.scope_type,
@@ -345,7 +350,8 @@ INSERT INTO role_category (role_id, kategori) VALUES
   ('PENOLONG_PEGAWAI_ASET', 'JAWATAN'),
   ('PENYELIA_LOKASI', 'JAWATAN'),
   ('PEMERIKSA', 'LANTIKAN'),
-  ('PENTADBIR_SISTEM', 'LANTIKAN')
+  ('PENTADBIR_SISTEM', 'LANTIKAN'),
+  ('PELAWAT', 'LANTIKAN')
 ON CONFLICT(role_id) DO UPDATE SET kategori = excluded.kategori;
 
 -- Migrasi data daripada `officers.peranan` telah dibuang: lajur itu tidak lagi wujud.
@@ -567,8 +573,6 @@ SELECT
   l.aras,
   l.kumpulan_aras AS kumpulanAras,
   l.kumpulan_nama AS kumpulanNama,
-  l.latitude,
-  l.longitude,
   s.nama AS statusPemeriksaan,
   l.tarikh_terakhir_diperiksa AS tarikhTerakhirDiperiksa,
   (SELECT COUNT(*) FROM assets a WHERE a.location_id = l.id) AS anggaranAset,
@@ -632,12 +636,11 @@ SELECT
   s.id,
   s.kod,
   s.siri,
+  ss.tahun AS tahun,
   s.department_id AS jabatan,
   s.location_id AS locationId,
   CASE WHEN s.aras IS NULL OR s.aras = '' THEN loc.nama ELSE COALESCE(loc.kumpulan_nama, loc.nama || ' – ' || s.aras) END AS lokasi,
   loc.kod_ruang AS kodRuang,
-  loc.latitude AS latitude,
-  loc.longitude AS longitude,
   ac.nama AS kategori,
   (SELECT COUNT(*) FROM assets a WHERE a.location_id = s.location_id) AS kuantitiLokasi,
   COALESCE(
@@ -653,8 +656,10 @@ SELECT
   COALESCE(s.tarikh_tamat, '') AS tarikhTamat,
   COALESCE(p1.nama, '') AS pemeriksa1,
   p1.emel AS pemeriksa1Email,
+  p1.gred AS pemeriksa1Gred,
   COALESCE(p2.nama, '') AS pemeriksa2,
   p2.emel AS pemeriksa2Email,
+  p2.gred AS pemeriksa2Gred,
   -- Penyelia Lokasi (lantikan aktif mengatasi penjaga KEW.PA-7) + no. telefon untuk paparan jadual.
   COALESCE(vl.penjaga, 'Belum Dilantik') AS penjaga,
   COALESCE(vl.penjagaTel, '') AS penjagaTel,
@@ -677,8 +682,11 @@ SELECT
   r.bil_hilang AS bilHilang,
   r.pecahan_status AS pecahanStatus,
   r.justifikasi_status AS justifikasiStatus,
+  r.pematuhan_elemen AS pematuhanElemen,
+  r.tahap_pematuhan AS tahapPematuhan,
   r.syor_tindakan AS syorTindakan,
-  r.tarikh_pengesahan AS tarikhPengesahan
+  r.tarikh_pengesahan AS tarikhPengesahan,
+  dv.nama AS disahkanOleh
 FROM inspection_schedules s
 JOIN locations loc ON loc.id = s.location_id
 -- Penyelia lokasi + telefon diambil daripada pandangan direktori lokasi (satu sumber).
@@ -689,7 +697,9 @@ JOIN inspection_statuses st ON st.id = s.status_id
 LEFT JOIN officers p1 ON p1.id = s.pemeriksa1_id
 LEFT JOIN officers p2 ON p2.id = s.pemeriksa2_id
 LEFT JOIN officers cb ON cb.id = s.created_by_id
-LEFT JOIN inspection_reports r ON r.schedule_id = s.id;
+LEFT JOIN inspection_sessions ss ON ss.id = s.session_id
+LEFT JOIN inspection_reports r ON r.schedule_id = s.id
+LEFT JOIN officers dv ON dv.id = r.disahkan_oleh_id;
 
 -- ====================================================================
 -- SEED DATA 3NF: POLITEKNIK KUCHING SARAWAK
@@ -763,17 +773,17 @@ WHERE department_id <> 'SISTEM'
   );
 
 -- 2. Buildings
-INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon, default_latitude, default_longitude) VALUES
-('BLOK-E', 'BGN-E', 'Blok E (Teknologi Maklumat)', 'Zon ICT & Multimedia', 1.621810, 110.324100),
-('BLOK-C', 'BGN-C', 'Blok C (Kejuruteraan Elektrik)', 'Zon Elektrik', 1.621050, 110.322900),
-('BLOK-B', 'BGN-B', 'Blok B (Kejuruteraan Awam)', 'Zon Awam', 1.620800, 110.324500),
-('BENGKEL-JKM', 'BGN-JKM', 'Kompleks Bengkel Kejuruteraan Mekanikal', 'Zon Mekanikal', 1.621425, 110.323580),
-('BLOK-D', 'BGN-D', 'Blok D (Perdagangan)', 'Zon Perdagangan', 1.622100, 110.323800),
-('BLOK-A', 'BGN-A', 'Blok A (Sains Gunaan & JMSK)', 'Zon Sains', 1.621650, 110.322300),
-('BGN-PENT', 'BGN-ADM', 'Bangunan Pentadbiran Utama & UAP', 'Zon Pentadbiran', 1.622500, 110.323000),
-('BGN-PSA', 'BGN-LIB', 'Kompleks Perpustakaan POLIKU', 'Zon Pusat Sumber', 1.622350, 110.324400),
-('BGN-HEP', 'BGN-STU', 'Pusat Aktiviti Pelajar', 'Zon Pelajar', 1.621200, 110.324800),
-('BGN-STOR', 'BGN-STR', 'Gudang Stor Pusat Pelupusan', 'Zon Logistik', 1.620300, 110.323200);
+INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon) VALUES
+('BLOK-E', 'BGN-E', 'Blok E (Teknologi Maklumat)', 'Zon ICT & Multimedia'),
+('BLOK-C', 'BGN-C', 'Blok C (Kejuruteraan Elektrik)', 'Zon Elektrik'),
+('BLOK-B', 'BGN-B', 'Blok B (Kejuruteraan Awam)', 'Zon Awam'),
+('BENGKEL-JKM', 'BGN-JKM', 'Kompleks Bengkel Kejuruteraan Mekanikal', 'Zon Mekanikal'),
+('BLOK-D', 'BGN-D', 'Blok D (Perdagangan)', 'Zon Perdagangan'),
+('BLOK-A', 'BGN-A', 'Blok A (Sains Gunaan & JMSK)', 'Zon Sains'),
+('BGN-PENT', 'BGN-ADM', 'Bangunan Pentadbiran Utama & UAP', 'Zon Pentadbiran'),
+('BGN-PSA', 'BGN-LIB', 'Kompleks Perpustakaan POLIKU', 'Zon Pusat Sumber'),
+('BGN-HEP', 'BGN-STU', 'Pusat Aktiviti Pelajar', 'Zon Pelajar'),
+('BGN-STOR', 'BGN-STR', 'Gudang Stor Pusat Pelupusan', 'Zon Logistik');
 
 -- 3. Room Categories
 INSERT OR IGNORE INTO room_categories (id, nama) VALUES

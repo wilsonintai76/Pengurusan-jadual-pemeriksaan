@@ -10,9 +10,10 @@ import {
   FileText,
   Building,
   Wrench,
-  FolderOpen
+  FolderOpen,
+  ShieldCheck
 } from 'lucide-react';
-import { InspectionSchedule } from '@/lib/types';
+import { InspectionSchedule, StatusPematuhanElemen, TahapPematuhan } from '@/lib/types';
 import {
   JENIS_DOKUMEN,
   LABEL_STATUS,
@@ -20,6 +21,24 @@ import {
   teksDokumen,
   type RingkasanPraJkpak,
 } from '@/lib/praJkpak';
+import {
+  ELEMEN_PEMERIKSAAN,
+  normalisasiPematuhanElemen,
+  terbitTahapPematuhan,
+} from '@/lib/laporanPemeriksaan';
+
+const WARNA_STATUS_ELEMEN: Record<StatusPematuhanElemen, string> = {
+  PATUH: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  'SEBAHAGIAN PATUH': 'border-amber-200 bg-amber-50 text-amber-800',
+  'TIDAK PATUH': 'border-rose-200 bg-rose-50 text-rose-800',
+};
+
+const WARNA_TAHAP: Record<TahapPematuhan, string> = {
+  CEMERLANG: 'border-emerald-300 bg-emerald-100 text-emerald-900',
+  BAIK: 'border-sky-300 bg-sky-100 text-sky-900',
+  MEMUASKAN: 'border-amber-300 bg-amber-100 text-amber-900',
+  'KURANG MEMUASKAN': 'border-rose-300 bg-rose-100 text-rose-900',
+};
 
 interface PraJkpakSectionProps {
   schedules: InspectionSchedule[];
@@ -40,6 +59,14 @@ export default function PraJkpakSection({
   /** Jumlah setiap status A–F — terus daripada KEW.PA-11 (bukan 4 kategori warisan). */
   const totPecahan = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
   let totAset = 0;
+
+  /** Kiraan penemuan elemen PP AM 2.4 merentas semua jadual selesai. */
+  const totPematuhan: Record<StatusPematuhanElemen, number> = {
+    PATUH: 0,
+    'SEBAHAGIAN PATUH': 0,
+    'TIDAK PATUH': 0,
+  };
+  let jadualDinilai = 0;
 
   // Group by department
   interface DeptGroup {
@@ -67,6 +94,14 @@ export default function PraJkpakSection({
     deptGroups[d].ringkasan.push(ringkasan);
     deptGroups[d].jumlahAset += ringkasan.jumlahDiperiksa;
     totAset += ringkasan.jumlahDiperiksa;
+
+    if (ringkasan.elemenLengkap) {
+      jadualDinilai += 1;
+      const elemen = normalisasiPematuhanElemen(ringkasan.pematuhanElemen);
+      ELEMEN_PEMERIKSAAN.forEach(({ kunci }) => {
+        totPematuhan[elemen[kunci].status] += 1;
+      });
+    }
 
     (['A', 'B', 'C', 'D', 'E', 'F'] as const).forEach((kod) => {
       deptGroups[d].pecahan[kod] += ringkasan.pecahan[kod];
@@ -181,6 +216,39 @@ export default function PraJkpakSection({
           </div>
         ))}
 
+      </div>
+
+      {/* Pematuhan elemen PP AM 2.4 — agregat penemuan pemeriksa */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+            Pematuhan Elemen PP AM 2.4
+          </h4>
+          <span className="text-[10px] font-medium text-slate-500">
+            {jadualDinilai} / {totLokasi} jadual dinilai · {jadualDinilai * 3} penemuan elemen
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {(['PATUH', 'SEBAHAGIAN PATUH', 'TIDAK PATUH'] as StatusPematuhanElemen[]).map(
+            (status) => (
+              <div
+                key={status}
+                className={`rounded-xl border p-3 text-center ${WARNA_STATUS_ELEMEN[status]}`}
+              >
+                <span className="block text-[10px] font-bold uppercase tracking-wider">
+                  {status}
+                </span>
+                <span className="mt-1 block font-mono text-2xl font-extrabold tabular-nums">
+                  {totPematuhan[status]}
+                </span>
+                <span className="text-[10px] font-medium opacity-80">elemen</span>
+              </div>
+            )
+          )}
+        </div>
+        <p className="text-[10px] text-slate-500">
+          {ELEMEN_PEMERIKSAAN.map((meta) => `${meta.kod} ${meta.label}`).join(' · ')}
+        </p>
       </div>
 
       {/* Compiled Department Cards Container */}
@@ -342,6 +410,93 @@ export default function PraJkpakSection({
                     ) : (
                       <p className="text-slate-400 italic text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                         Tiada aset tidak digunakan yang disyorkan pelupusan.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Table 3: Penemuan elemen PP AM 2.4 */}
+                  <div className="space-y-2">
+                    <h5 className="font-bold text-sky-950 flex items-center gap-1.5 text-xs">
+                      <ShieldCheck className="w-3.5 h-3.5 text-sky-600" />
+                      <span>3. Penemuan Elemen PP AM 2.4</span>
+                    </h5>
+
+                    {grp.ringkasan.some((ringkasan) => ringkasan.elemenLengkap) ? (
+                      <div className="border border-sky-200 rounded-xl overflow-hidden bg-sky-50/20">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-sky-100/70 border-b border-sky-200 text-sky-950 font-semibold">
+                            <tr>
+                              <th className="py-2 px-3">Lokasi Ruang</th>
+                              <th className="py-2 px-3 text-center w-28">Tahap</th>
+                              {ELEMEN_PEMERIKSAAN.map((meta) => (
+                                <th
+                                  key={meta.kunci}
+                                  className="py-2 px-3 text-center w-28"
+                                  title={meta.label}
+                                >
+                                  {meta.kod}
+                                </th>
+                              ))}
+                              <th className="py-2 px-3">Catatan Penemuan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-sky-200/50">
+                            {grp.lokasiList.map((item, idx) => {
+                              const ringkasan = grp.ringkasan[idx];
+                              const elemen = normalisasiPematuhanElemen(
+                                ringkasan.pematuhanElemen
+                              );
+                              const tahap =
+                                ringkasan.tahapPematuhan ?? terbitTahapPematuhan(elemen);
+                              const catatan = ELEMEN_PEMERIKSAAN.map(({ kunci, kod }) =>
+                                elemen[kunci].catatan ? `${kod}: ${elemen[kunci].catatan}` : ''
+                              )
+                                .filter(Boolean)
+                                .join(' ');
+
+                              return (
+                                <tr key={item.id} className="hover:bg-sky-50/40">
+                                  <td className="py-2 px-3 font-semibold text-slate-800">
+                                    {item.lokasi}
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    {ringkasan.elemenLengkap ? (
+                                      <span
+                                        className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold ${WARNA_TAHAP[tahap]}`}
+                                      >
+                                        {tahap}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] font-semibold text-slate-400">
+                                        Belum dinilai
+                                      </span>
+                                    )}
+                                  </td>
+                                  {ELEMEN_PEMERIKSAAN.map(({ kunci }) => (
+                                    <td key={kunci} className="py-2 px-3 text-center">
+                                      {ringkasan.elemenLengkap ? (
+                                        <span
+                                          className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold ${WARNA_STATUS_ELEMEN[elemen[kunci].status]}`}
+                                        >
+                                          {elemen[kunci].status}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                  ))}
+                                  <td className="py-2 px-3 text-[11px] text-slate-600">
+                                    {catatan || '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-slate-400 italic text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                        Tiada penemuan elemen direkod bagi jabatan ini.
                       </p>
                     )}
                   </div>

@@ -43,7 +43,7 @@ Kod ruang sebenarnya ialah **kod lokasi KEW.PA-7** penuh (`130101 / BGN / JKM1 /
 | Bilangan aset | Baca-sahaja — `COUNT(assets)` bagi lokasi |
 | Status pemeriksaan | Baca-sahaja — ditetapkan oleh jadual pemeriksaan |
 
-Senarai aset KEW.PA-7 menyimpan **No. Siri Pendaftaran, Keterangan, Status Fizikal** sahaja (tarikh penempatan tidak lagi dikumpul).
+Senarai aset KEW.PA-7 menyimpan **No. Siri Pendaftaran, Keterangan, Tarikh Penempatan, Status Fizikal** (dan kategori jika dikesan); tarikh penempatan dikekalkan daripada borang KEW.PA-7 sebagai sumber rujukan.
 
 ### Pegawai Bertanggungjawab daripada KEW.PA-7
 
@@ -89,8 +89,32 @@ yang diekstrak (contoh `PPAJ` → `PENOLONG_PEGAWAI_ASET`); jawatan tidak dikena
 
 Jadual direktori memaparkan **Kod Lokasi**, Nama & Bangunan/Aras, Jabatan, **Penyelia Lokasi**, **Bil. Aset**, Status dan Tindakan. Lajur Kategori Ruang dibuang (penapis kategori dikekalkan) kerana kategori sudah terwakili oleh kod lokasi.
 
-**Lihat lokasi pada peta** dibuat dengan menekan **nama lokasi / bangunan** (ikon pin) — badge koordinat GPS
-tidak lagi ditampal di bawah nama supaya baris lebih ringkas.
+**Lihat lokasi pada peta** dibuat dengan menekan **nama lokasi / bangunan** (ikon pin) — ia terus membuka
+peta imej kampus pada bangunan berkenaan. Tiada koordinat GPS disimpan atau dipaparkan.
+
+### Peta Bangunan & Blok (imej kampus)
+
+Pentadbir Sistem memuat naik **imej peta kampus** (tangkapan satelit PNG/JPG/WEBP, maksimum 12 MB) di
+**Tetapan → 4. Peta Kampus & Penandaan Bangunan**. Imej disimpan dalam R2 melalui
+`POST /api/settings/campus-map`; dimensi imej disimpan dalam tetapan KV supaya nisbah aspeknya kekal.
+
+Di **Direktori Lokasi → Peta Bangunan**, bangunan/blok ditanda terus pada imej itu:
+
+| Alat | Kegunaan |
+|---|---|
+| **Pin** | Klik pada imej untuk meletakkan pin bangunan |
+| **Kotak** | Seret pada imej untuk melukis kotak sempadan bangunan |
+
+Kedudukan disimpan sebagai peratus (0–100) dalam `buildings.map_x/map_y/map_w/map_h`, jadi pin/kotak kekal
+tepat pada sebarang saiz skrin. Nama bangunan di sini menjadi sumber lajur **Bangunan** direktori lokasi,
+dan medan **Bangunan / Blok** borang lokasi mencadangkan bangunan berdaftar melalui `datalist`.
+Jika imej belum dimuat naik, peta memaparkan kad arahan ke Tetapan (tiada peta luar/GPS).
+
+**Peta Visual Interaktif** (tab di Direktori Lokasi) turut menggunakan imej kampus yang sama — **tiada GPS
+atau kebenaran lokasi peranti**. Ruang dikumpul di bawah bangunan yang ditanda: warna kotak/pin mengikut
+status agregat ruang (hijau = semua selesai, kuning = ada ruang sedang diperiksa, kelabu = belum mula),
+klik bangunan untuk menapis senarai ruang, dan klik ruang untuk zum ke bangunan berkaitan. Bangunan yang
+mempunyai ruang tetapi belum ditanda dipaparkan sebagai amaran beserta senarai nama.
 
 **Butang KEW.PA-7 (ikon sahaja)** berada dalam lajur **Bil. Aset** = muat turun **CSV** senarai aset ruang itu (bukan PDF):
 `Bil, No. Siri Pendaftaran, Keterangan Aset` — tiga lajur sahaja, mencukupi untuk **Daftar Pemeriksaan**
@@ -167,8 +191,12 @@ PPAJ/PPAU mengemas kini ruang dengan memuat naik KEW.PA-7 baharu. `POST /api/loc
 | Kod belum wujud | Cipta ruang baharu |
 | Kod sudah wujud | **Kemaskini** ruang itu — `id` dikekalkan, nama/bangunan/aras/jabatan **ditimpa** |
 | Senarai aset | **Diganti sepenuhnya** (`PUT /api/locations/:id/assets`, padam + tulis semula) |
-| Penyelia | Diselaraskan: yang tiada dalam PDF baharu **ditamatkan** (`[Diganti]`), bukan dipadam |
+| Penyelia | Diselaraskan jika KEW.PA-7 mengandungi senarai pegawai; yang tiada dalam PDF baharu **ditamatkan** (`[Diganti]`). Jika tiada pegawai dikesan, penyelia sedia ada **dikekalkan** |
 | Dokumen KEW.PA-7 | Setiap muat naik disimpan sebagai versi; `PUT /api/kewpa7/documents/link` memautkannya kepada lokasi |
+
+KEW.PA-7 ialah **sumber benar** bagi data ruang, penyelia dan senarai aset. Bila pengguna menyunting ruang
+tanpa memuat naik KEW.PA-7 baharu, senarai aset sedia ada **tidak** disentuh; sebaik KEW.PA-7 baharu
+dimuat naik, senarai aset lama diganti sepenuhnya (termasuk menjadi kosong jika borang baharu tiada aset).
 
 Borang memaparkan banner **"Ruang ini sudah wujud … data aset & penyelia akan ditimpa"** apabila kod
 sepadan (respons `extract` memulangkan `matchedLocation`), dan butang simpan bertukar kepada
@@ -225,13 +253,16 @@ peranan serentak, setiap satu dengan skop dan tempoh sendiri (`role_assignments`
 
 | Jadual | Kandungan |
 |---|---|
-| `roles` + `role_category` | Kamus peranan dua dimensi: **JAWATAN** — `KETUA_JABATAN`, `KETUA_PROGRAM`, `PEGAWAI_ASET`, `PENOLONG_PEGAWAI_ASET`, `PENYELIA_LOKASI`, `PENSYARAH`; **LANTIKAN** — `PEMERIKSA` (24 bulan), `PENTADBIR_SISTEM` |
+| `roles` + `role_category` | Kamus peranan dua dimensi: **JAWATAN** — `KETUA_JABATAN`, `KETUA_PROGRAM`, `PEGAWAI_ASET`, `PENOLONG_PEGAWAI_ASET`, `PENYELIA_LOKASI`, `PENSYARAH`; **LANTIKAN** — `PEMERIKSA` (24 bulan), `PENTADBIR_SISTEM`, `PELAWAT` (pengurusan tertinggi, baca-sahaja global) |
 | `role_assignments` | Satu baris per lantikan: `officer_id`, `role_id`, `scope_type` (`GLOBAL`/`DEPARTMENT`/`LOCATION`), `scope_id`, `valid_from`, `valid_to`, `status` |
 | `inspection_cycles` | Kitaran pemeriksaan dengan `mode` (`SEHALA` / `TIMBAL_BALIK`) dan `snapshot_at` |
 | `inspection_assignments` | Kolam lokasi layak bagi setiap kitaran; `inspector_id` diisi apabila slot dituntut |
 
 ### Peraturan lantikan
 
+- **PELAWAT** (Pengarah / Timbalan Pengarah) ialah peranan baca-sahaja global: dashboard (gauge
+  pemeriksaan A–F + ringkasan daftar aset) dan kompilasi Pra-JKPAK sahaja. Akaun kekal individu
+  untuk jejak audit; menu operasi (jadual, kitaran, audit, tetapan) disembunyikan.
 - **Tempoh (tenure):** `PEMERIKSA` lalai **24 bulan** (`valid_to = valid_from + 24 bulan`); peranan lain
   `NULL` (sehingga ditamatkan).
 - **Semakan aktif** menggunakan tarikh rujukan, bukan `now()`:
@@ -298,8 +329,7 @@ beserta no. rujukan, cadangan pemeriksa, tarikh hantar, dan pautan **PDF di R2**
 
 Paparan senarai jadual turut membantu pemeriksa:
 
-- **GPS lokasi** — koordinat ruang (daripada Direktori Lokasi) dipaparkan di bawah nama penyelia dan
-  boleh diklik untuk membuka Google Maps; "GPS belum ditetapkan" jika ruang tiada koordinat.
+- **Lokasi pada peta** — ruang dipetakan melalui bangunan pada imej peta kampus (tiada koordinat GPS).
 - **Senarai pegawai bertanggungjawab** — semua pegawai dalam `location_custodians` ruang itu dipaparkan
   bertindan (nama + telefon) selaras Direktori Lokasi; jika tiada custodian, Penyelia Lokasi daripada
   lantikan `PENYELIA_LOKASI` digunakan sebagai sandaran.
@@ -534,9 +564,27 @@ medan warisan 4 kategori) melalui [`lib/praJkpak.ts`](lib/praJkpak.ts) (diuji):
 
 - KPI & rumusan jabatan memaparkan **enam status A–F** (Pinjaman/E tidak lagi dilebur ke "Aset Baik").
 - Dokumen sokongan C–F dipaparkan dengan **Ada/Tiada + no. rujukan**; status B dengan **sebab piawai**.
+- Penemuan tiga elemen PP AM 2.4 (`pematuhan_elemen`) dipaparkan sebagai KPI agregat
+  (PATUH/SEBAHAGIAN/TIDAK PATUH) dan jadual **"Penemuan Elemen"** per jabatan; tahap pematuhan
+  turut dimasukkan dalam Kertas Pembentangan dan eksport CSV.
 - Digunakan serentak oleh halaman Pra-JKPAK, **Kertas Pembentangan** (cetakan) dan **Eksport CSV** —
   ketiga-tiganya kini selaras dengan KEW.PA-11.
 - Rekod lama tanpa `pecahan` dipetakan `baik→A`, `usang→B`, `rosak→C`, `hilang→F` (ditandakan warisan).
+
+**Gauge Utama (tab Utama)** menggunakan pecahan A–F sesi aktif melalui `agregatStatusAset`
+(`lib/praJkpak.ts`) — lajur warisan 4 kategori tidak lagi digunakan, dan jadual sesi lain tidak
+dijumlahkan supaya aset yang sama tidak dikira berulang. Panel kecil **Status Daftar Aset** pula
+membaca `GET /api/asset-health` (berautentikasi) daripada `assets.status_fizikal`; tiada akses
+tanpa log masuk — butang "Teruskan sebagai pelawat" telah dibuang.
+
+**Penjana Laporan Pemeriksaan (PP AM 2.4)** menjana satu dokumen A4 bagi setiap jadual melalui
+butang *Laporan* pada baris jadual (atau pratonton boleh lipat dalam modal KEW.PA-11). Maklumat am
+(jabatan, lokasi, tarikh, pemeriksa + gred, pengesah) dan rumusan tidak diisi secara manual —
+kedua-duanya diekstrak daripada `inspection_schedules` / `inspection_reports`. Hanya penemuan tiga
+elemen (fizikal, rekod daftar, penyimpanan) dan syor diisi oleh pemeriksa, disimpan sebagai JSON
+dalam `inspection_reports.pematuhan_elemen` bersama `tahap_pematuhan`. Worker menolak muat naik
+borang bertandatangan tanpa laporan (`LAPORAN_REQUIRED`) dan menolak laporan tidak lengkap
+(`INVALID_PEMATUHAN_ELEMEN`), jadi status jadual hanya bertukar *Selesai* selepas kedua-duanya sah.
 
 ## Pemisahan Tugas & Notifikasi Luput
 
@@ -784,6 +832,12 @@ Flag tambahan: `node scripts/deploy.mjs --skip-migrate` untuk melangkau migrasi 
 
 #### Tarikh sesi & nilai mandatori pekeliling
 
+- **Tahun Sesi Aktif** ialah pemilih tahun yang disenaraikan daripada jadual D1 `inspection_sessions`
+  (`GET /api/settings/sessions`). Pentadbir boleh memilih tahun sedia ada untuk merujuk takwim sesi
+  terdahulu, atau memilih **＋ Cipta sesi tahun baharu…** untuk mendaftarkan sesi baharu (tarikh lalai
+  1 Jan – 31 Dis). Menyimpan tetapan menandakan tahun terpilih sebagai `Aktif` dalam
+  `inspection_sessions` dan menanda tahun lain `Tutup` sebagai sejarah. Butang **Aktifkan** pada senarai
+  **Sejarah Sesi Tahunan** menukar sesi aktif serta-merta tanpa menunggu butang Simpan.
 - **Tarikh Mula / Tamat Sesi** disimpan ke Cloudflare KV melalui `PUT /api/settings` (Pentadbir Sistem).
   Seksyen 1 Tetapan ada butang **Simpan** sendiri, dan bar terapung **“Perubahan belum disimpan”**
   (Simpan · Set Semula) muncul sebaik sahaja ada medan diubah; amaran `beforeunload` menghalang

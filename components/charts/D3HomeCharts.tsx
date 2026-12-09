@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import * as d3 from 'd3';
-import { InspectionSchedule } from '@/lib/types';
+import { InspectionSchedule, AssetHealth } from '@/lib/types';
+import { agregatStatusAset } from '@/lib/praJkpak';
 import { 
   CheckCircle2, 
   Clock, 
@@ -26,7 +27,7 @@ export function D3StatusDonutChart({ schedules }: ChartProps) {
     let belum = 0;
     let overdue = 0;
 
-    const today = new Date('2026-10-23');
+    const today = new Date();
 
     schedules.forEach((s) => {
       if (s.status === 'Selesai') {
@@ -200,7 +201,7 @@ export function D3DepartmentBarChart({ schedules }: ChartProps) {
   const [hoveredDept, setHoveredDept] = useState<string | null>(null);
 
   const deptData = useMemo(() => {
-    const today = new Date('2026-10-23');
+    const today = new Date();
     const map: Record<
       string,
       { dept: string; totalAssets: number; selesai: number; proses: number; overdue: number; totalRooms: number }
@@ -435,110 +436,194 @@ export function D3DepartmentBarChart({ schedules }: ChartProps) {
 }
 
 // ==================== 3. D3 ASSET HEALTH & COMPLIANCE METER ====================
-export function D3AssetHealthChart({ schedules }: ChartProps) {
+interface MetrikKeadaan {
+  id: string;
+  name: string;
+  units: number;
+  color: string;
+  bgColor: string;
+  badge: string;
+  desc: string;
+}
+
+interface AssetHealthProps extends ChartProps {
+  /** Tahun sesi aktif — jadual sesi lain tidak dijumlahkan. */
+  tahunSesi?: string;
+  /** Kiraan status aset berdaftar (pelawat tanpa akses jadual). */
+  ringkasanAset?: AssetHealth | null;
+}
+
+export function D3AssetHealthChart({
+  schedules,
+  tahunSesi,
+  ringkasanAset,
+}: AssetHealthProps) {
   const [hoveredCondition, setHoveredCondition] = useState<string | null>(null);
 
-  const { totalAssets, baik, rosak, usang, hilang, belumPeriksa } = useMemo(() => {
-    let tot = 0;
-    let b = 0;
-    let r = 0;
-    let u = 0;
-    let h = 0;
+  const { totalAssets, metrik, mod, tahun } = useMemo(() => {
+    const tahunAktif = Number(tahunSesi) || null;
+    const {
+      total: tot,
+      pecahan: totPecahan,
+      belumDiperiksa: belum,
+    } = agregatStatusAset(schedules, tahunAktif);
 
-    schedules.forEach((s) => {
-      tot += s.kuantiti || 0;
-      if (s.laporanPraJkpak) {
-        b += s.laporanPraJkpak.baik || 0;
-        r += s.laporanPraJkpak.rosak || 0;
-        u += s.laporanPraJkpak.usang || 0;
-        h += s.laporanPraJkpak.hilang || 0;
-      }
-    });
-
-    const checkedTotal = b + r + u + h;
-    const belum = Math.max(0, tot - checkedTotal);
+    // Pelawat tanpa akses jadual: papar kiraan pendaftaran aset (status_fizikal).
+    if (tot === 0 && ringkasanAset) {
+      return {
+        totalAssets: ringkasanAset.jumlah,
+        mod: 'daftar' as const,
+        tahun: tahunAktif,
+        metrik: [
+          {
+            id: 'baik',
+            name: 'Berkeadaan Baik',
+            units: ringkasanAset.baik,
+            color: '#10b981',
+            bgColor: 'bg-emerald-500',
+            badge: 'Boleh Guna',
+            desc: 'Status daftar aset (status_fizikal)',
+          },
+          {
+            id: 'rosak',
+            name: 'Rosak',
+            units: ringkasanAset.rosak,
+            color: '#f59e0b',
+            bgColor: 'bg-amber-500',
+            badge: 'Perlu Tindakan',
+            desc: 'Status daftar aset (status_fizikal)',
+          },
+          {
+            id: 'usang',
+            name: 'Usang',
+            units: ringkasanAset.usang,
+            color: '#f97316',
+            bgColor: 'bg-orange-500',
+            badge: 'Syor Pelupusan',
+            desc: 'Status daftar aset (status_fizikal)',
+          },
+          {
+            id: 'hilang',
+            name: 'Hilang',
+            units: ringkasanAset.hilang,
+            color: '#ef4444',
+            bgColor: 'bg-rose-500',
+            badge: 'Tindakan Kehilangan',
+            desc: 'Status daftar aset (status_fizikal)',
+          },
+        ] as MetrikKeadaan[],
+      };
+    }
 
     return {
       totalAssets: tot,
-      baik: b,
-      rosak: r,
-      usang: u,
-      hilang: h,
-      belumPeriksa: belum,
+      mod: 'pemeriksaan' as const,
+      tahun: tahunAktif,
+      metrik: [
+        {
+          id: 'A',
+          name: 'Sedang Digunakan',
+          units: totPecahan.A,
+          color: '#10b981',
+          bgColor: 'bg-emerald-500',
+          badge: 'Boleh Guna',
+          desc: 'Aktif dalam operasi PdP & pejabat',
+        },
+        {
+          id: 'B',
+          name: 'Tidak Digunakan',
+          units: totPecahan.B,
+          color: '#64748b',
+          bgColor: 'bg-slate-500',
+          badge: 'Justifikasi',
+          desc: 'Perlu sebab piawai & syor pelupusan/pindahan',
+        },
+        {
+          id: 'C',
+          name: 'Perlu Pembaikan',
+          units: totPecahan.C,
+          color: '#f59e0b',
+          bgColor: 'bg-amber-500',
+          badge: 'Aduan & LO',
+          desc: 'Menunggu kerja senggaraan',
+        },
+        {
+          id: 'D',
+          name: 'Sedang Diselenggara',
+          units: totPecahan.D,
+          color: '#0ea5e9',
+          bgColor: 'bg-sky-500',
+          badge: 'LPO / Kerja',
+          desc: 'Kerja pembaikan sedang berjalan',
+        },
+        {
+          id: 'E',
+          name: 'Pinjaman',
+          units: totPecahan.E,
+          color: '#6366f1',
+          bgColor: 'bg-indigo-500',
+          badge: 'Borang Pinjaman',
+          desc: 'Dipinjamkan dengan rekod KEW.PA-9',
+        },
+        {
+          id: 'F',
+          name: 'Hilang',
+          units: totPecahan.F,
+          color: '#ef4444',
+          bgColor: 'bg-rose-500',
+          badge: 'Laporan Polis',
+          desc: 'Wajib siasatan & tindakan kehilangan',
+        },
+        {
+          id: 'belum',
+          name: 'Belum Diperiksa',
+          units: belum,
+          color: '#94a3b8',
+          bgColor: 'bg-slate-400',
+          badge: 'Dalam Takwim',
+          desc: 'Menunggu pemeriksaan fizikal',
+        },
+      ] as MetrikKeadaan[],
     };
-  }, [schedules]);
-
-  const conditionMetrics = [
-    {
-      id: 'baik',
-      name: 'Berkeadaan Baik',
-      units: baik,
-      color: '#10b981',
-      bgColor: 'bg-emerald-500',
-      badge: 'Boleh Guna',
-      desc: 'Memenuhi fungsi PdP & pejabat',
-    },
-    {
-      id: 'rosak',
-      name: 'Perlu Pembaikan (LO)',
-      units: rosak,
-      color: '#f59e0b',
-      bgColor: 'bg-amber-500',
-      badge: 'Ada Aduan & LO',
-      desc: 'Menunggu kerja senggaraan',
-    },
-    {
-      id: 'usang',
-      name: 'Syor Pelupusan (Usang)',
-      units: usang,
-      color: '#f97316',
-      bgColor: 'bg-orange-500',
-      badge: 'KEW.PA-19',
-      desc: 'Teknologi lapuk / kos tinggi',
-    },
-    {
-      id: 'hilang',
-      name: 'Tidak Dijumpai (Hilang)',
-      units: hilang,
-      color: '#ef4444',
-      bgColor: 'bg-rose-500',
-      badge: 'Tindakan Kehilangan',
-      desc: 'Wajib siasatan audit',
-    },
-    {
-      id: 'belum',
-      name: 'Belum Diperiksa (Jadual)',
-      units: belumPeriksa,
-      color: '#94a3b8',
-      bgColor: 'bg-slate-400',
-      badge: 'Dalam Takwim',
-      desc: 'Menunggu tarikh lawatan fizikal',
-    },
-  ];
+  }, [schedules, tahunSesi, ringkasanAset]);
 
   return (
     <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div>
           <h4 className="font-bold text-slate-900 text-sm">
-            Status Keadaan Fizikal Aset Berdaftar
+            {mod === 'pemeriksaan'
+              ? `Status Pemeriksaan Fizikal Aset (KEW.PA-11)${tahun ? ` — Sesi ${tahun}` : ''}`
+              : 'Status Keadaan Fizikal Aset Berdaftar'}
           </h4>
           <p className="text-[11px] text-slate-500">
-            D3 Gauge: Pecahan status kesihatan & integriti aset alih POLIKU
+            {mod === 'pemeriksaan'
+              ? 'Pecahan status A–F daripada laporan pemeriksaan pegawai (KEW.PA-11)'
+              : 'Kiraan status daftar aset (assets.status_fizikal) — belum diperiksa secara fizikal'}
           </p>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-xs">
-          <span className="text-slate-500">Jumlah Aset:</span>
+          <span className="text-slate-500">
+            {mod === 'pemeriksaan' && tahun ? `Jumlah Aset Sesi ${tahun}:` : 'Jumlah Aset:'}
+          </span>
           <strong className="text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded border border-slate-200">
             {totalAssets} unit
           </strong>
         </div>
       </div>
 
+      {totalAssets === 0 && (
+        <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-500">
+          {mod === 'pemeriksaan'
+            ? 'Tiada jadual pemeriksaan bagi sesi ini.'
+            : 'Tiada data status aset berdaftar untuk dipaparkan.'}
+        </p>
+      )}
+
       {/* Stacked Proportional Distribution Bar */}
       <div className="space-y-1.5">
         <div className="h-4 w-full bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
-          {conditionMetrics.map((c) => {
+          {metrik.map((c) => {
             if (c.units === 0 || totalAssets === 0) return null;
             const pct = (c.units / totalAssets) * 100;
             const isHovered = hoveredCondition === c.id;
@@ -565,9 +650,39 @@ export function D3AssetHealthChart({ schedules }: ChartProps) {
         </div>
       </div>
 
-      {/* Grid of 5 Metric Breakdown Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1 text-xs">
-        {conditionMetrics.map((m) => {
+      {mod === 'pemeriksaan' && ringkasanAset && (
+        <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Status Daftar Aset (status_fizikal)
+            </span>
+            <span className="font-mono text-[10px] text-slate-500">
+              {ringkasanAset.jumlah.toLocaleString('ms-MY')} unit berdaftar
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
+              Baik: {ringkasanAset.baik}
+            </span>
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
+              Rosak: {ringkasanAset.rosak}
+            </span>
+            <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-orange-800">
+              Usang: {ringkasanAset.usang}
+            </span>
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-rose-800">
+              Hilang: {ringkasanAset.hilang}
+            </span>
+          </div>
+          <p className="text-[9px] leading-relaxed text-slate-400">
+            Sumber: daftar aset — berbeza daripada status pemeriksaan fizikal (A–F) di atas.
+          </p>
+        </div>
+      )}
+
+      {/* Grid of Metric Breakdown Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 pt-1 text-xs">
+        {metrik.map((m) => {
           const pct = totalAssets > 0 ? Math.round((m.units / totalAssets) * 100) : 0;
           const isHovered = hoveredCondition === m.id;
 
@@ -586,7 +701,7 @@ export function D3AssetHealthChart({ schedules }: ChartProps) {
                 <div className="flex items-center gap-1.5 mb-1">
                   <span className={`w-2 h-2 rounded-full ${m.bgColor}`} />
                   <span className="font-bold text-slate-700 text-[11px] truncate">
-                    {m.name.split('(')[0]}
+                    {m.name}
                   </span>
                 </div>
                 <div className="flex items-baseline gap-1 mt-1">
