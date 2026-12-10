@@ -721,17 +721,37 @@ LEFT JOIN officers dv ON dv.id = r.disahkan_oleh_id;
 CREATE TABLE IF NOT EXISTS _seed_departments (id TEXT PRIMARY KEY, nama TEXT NOT NULL, cp TEXT);
 DELETE FROM _seed_departments;
 INSERT INTO _seed_departments (id, nama, cp) VALUES
-  ('JTMK', 'Jabatan Teknologi Maklumat & Komunikasi', 'JKE'),
-  ('JKE', 'Jabatan Kejuruteraan Elektrik', 'JTMK'),
-  ('JKM', 'Jabatan Kejuruteraan Mekanikal', 'JKA'),
-  ('JKA', 'Jabatan Kejuruteraan Awam', 'JKM'),
-  ('JP', 'Jabatan Perdagangan', 'PENTADBIRAN'),
-  ('JMSK', 'Jabatan Matematik, Sains & Komputer', 'PENTADBIRAN'),
-  ('PENTADBIRAN', 'Unit Pentadbiran & Pengurusan Aset POLIKU', 'JMSK'),
-  ('PSA', 'Pusat Sumber & Perpustakaan POLIKU', 'HEP'),
-  ('HEP', 'Jabatan Hal Ehwal Pelajar', 'PSA'),
-  ('CISEC', 'Unit CISEC & Pembelajaran Digital', 'ULPL'),
-  ('ULPL', 'Unit Latihan & Pendidikan Lanjutan', 'CISEC');
+  -- Akademik
+  ('JKA',   'Jabatan Kejuruteraan Awam', NULL),
+  ('JKM',   'Jabatan Kejuruteraan Mekanikal', NULL),
+  ('JKPK',  'Jabatan Kejuruteraan Petrokimia', NULL),
+  ('JKE',   'Jabatan Kejuruteraan Elektrik', NULL),
+  ('JTMK',  'Jabatan Teknologi Maklumat & Komunikasi', NULL),
+  ('JP',    'Jabatan Perdagangan', NULL),
+  ('JMSK',  'Jabatan Matematik, Sains & Komputer', NULL),
+  ('JPA',   'Jabatan Pengajian Am', NULL),
+  -- Unit sokongan
+  ('JHEP',  'Jabatan Hal Ehwal Pelajar', NULL),
+  ('JSKK',  'Jabatan Sukan Ko-Kurikulum dan Kebudayaan', NULL),
+  ('UKP',   'Unit Khidmat Pengurusan', NULL),
+  ('UKK',   'Unit Komunikasi Korporat', NULL),
+  ('UJK',   'Unit Jaminan Kualiti', NULL),
+  ('UPIK',  'Unit Penyelidikan, Inovasi Dan Komersialan', NULL),
+  ('UPPSI', 'Unit Pengurusan Psikologi', NULL),
+  ('ULPL',  'Unit Latihan dan Pendidikan Lanjutan', NULL),
+  ('CISEC', 'Corporate, Industrial Services & Employability Centre', NULL),
+  -- Unit pentadbiran / perkhidmatan
+  ('UPLI',  'Unit Perhubungan dan Latihan Industri', NULL),
+  ('UKEU',  'Unit Keusahawanan', NULL),
+  ('UIDM',  'Unit Pembangunan Instruksional & Multimedia', NULL),
+  ('UPEP',  'Unit Pemeriksaan', NULL),
+  ('UP',    'Unit Perpustakaan', NULL),
+  ('UPKK',  'Unit Pengurusan Kolej Kediaman', NULL),
+  ('UPS',   'Unit Pembangunan dan Senggaraan', NULL),
+  ('UICT',  'Unit Teknologi Maklumat & Komunikasi', NULL),
+  ('CTGEO', 'Centre of Technology Geomatic', NULL),
+  ('UPKESH','Unit Pengurusan Keselamatan dan Kesihatan', NULL),
+  ('UPA',   'Unit Pengurusan Aset', NULL);
 
 CREATE TABLE IF NOT EXISTS _seed_guard (kosong INTEGER);
 DELETE FROM _seed_guard;

@@ -204,6 +204,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Direktori jabatan & unit rasmi PKS (sekali sahaja; baris sedia ada tidak ditimpa).
+    const unitAset = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM departments WHERE id = \'UPA\'"',
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*1/.test(unitAset)) {
+      console.log('\u25b8 Migrasi: direktori jabatan & unit (28 jabatan/unit)\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-10-direktori-jabatan-unit.sql'
+      );
+    }
+
     // Jejak audit pengekstrakan KEW.PA-7 (hash, versi penghurai, status semakan).
     const kewpa7Columns = run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(kewpa7_documents)"',

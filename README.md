@@ -828,6 +828,21 @@ berbeza menghasilkan output identik).
 Direktori jabatan mengikut carta organisasi Politeknik. Hanya pemegang `PENTADBIR_SISTEM` boleh mengubahnya;
 `GET /api/departments` kekal terbuka untuk pelawat.
 
+**Direktori awal** (28 jabatan/unit operasi + unit `SISTEM` bukan operasi) diisi sekali sahaja oleh
+[`backend/migrations/2026-12-10-direktori-jabatan-unit.sql`](backend/migrations/2026-12-10-direktori-jabatan-unit.sql)
+dengan `INSERT OR IGNORE` — baris sedia ada tidak ditimpa, dan jabatan yang dipadam selepas itu tidak
+ditambah semula (guard dalam [`scripts/deploy.mjs`](scripts/deploy.mjs)).
+
+| Kumpulan | Jabatan / Unit |
+| --- | --- |
+| Akademik | `JKA`, `JKM`, `JKPK`, `JKE`, `JTMK`, `JP`, `JMSK`, `JPA` |
+| Unit sokongan | `JHEP`, `JSKK`, `UKP`, `UKK`, `UJK`, `UPIK`, `UPPSI`, `ULPL`, `CISEC` |
+| Unit pentadbiran / perkhidmatan | `UPLI`, `UKEU`, `UIDM`, `UPEP`, `UP`, `UPKK`, `UPS`, `UICT`, `CTGEO`, `UPKESH`, `UPA` |
+
+Tiga kod diterbitkan daripada nama kerana carta organisasi tidak memberikan akronim: `UJK` (Unit Jaminan
+Kualiti), `UKEU` (Unit Keusahawanan) dan `UPKESH` (Unit Pengurusan Keselamatan dan Kesihatan). Kod tidak
+boleh diubah selepas dicipta, jadi tetapkan semula melalui UI jika sekolah menggunakan singkatan lain.
+
 | Laluan | Kebenaran | Nota |
 | --- | --- | --- |
 | `GET /api/departments` | Awam | Senarai + `totalLokasi` + `totalAset` (jumlah aset KEW.PA-7 semua ruang jabatan) |
