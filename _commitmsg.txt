@@ -1,0 +1,32 @@
+feat(kewpa7): pengekstrakan pukal (CLI) + semakan fail-safe yakin/semak/kuarantin
+
+Pengekstrakan KEW.PA-7 kini tidak lagi gagal secara senyap: setiap lokasi dinilai
+oleh peraturan yang sama dengan yang digunakan CLI, dan data ragu disekat daripada
+disimpan tanpa pengesahan pentadbir.
+
+Modul kongsi
+- `backend/src/lib/kewpa7Semakan.ts`: status `yakin` / `semak` / `kuarantin` +
+  senarai isu beralamat medan (`KOD_LOKASI_TIDAK_SAH`, `TARIKH_TIADA`,
+  `KETERANGAN_HILANG`, `NO_SIRI_BERULANG`, `TARIKH_MASA_DEPAN`, `PEGAWAI_TIADA`, ...).
+- `KEWPA7_PARSER_VERSION` + `KETERANGAN_LALAI` dieksport daripada penghurai supaya
+  hasil lama boleh dibandingkan/dijana semula.
+
+CLI pukal (`npm run kewpa7:extract`)
+- `scripts/kewpa7-extract.mjs` mengimport penghurai & semakan yang SAMA dengan Worker
+  (tiada laluan kedua yang boleh menyimpang).
+- Input fail/folder (rekursif); output satu JSON per PDF (dengan `sha256`,
+  `parserVersion`, `diekstrakPada`), `laporan.json` dan `laporan.csv` (BOM UTF-8).
+- PDF imbasan dikuarantin (`TIADA_LAPISAN_TEKS`), `--fail-on-kuarantin` untuk CI.
+
+Webapp
+- `POST /api/kewpa7/extract` memulangkan `status`, `issues`, `parserVersion` dan
+  `lokasiList[].status/issues`; `_meta` (versi + status + isu) disimpan dalam
+  `kewpa7_documents.extracted_json` untuk jejak audit tanpa perubahan skema.
+- Modal muat naik memaparkan amaran isu; bagi `kuarantin` butang simpan disekat
+  sehingga kotak pengesahan ditanda.
+- Middleware `vite dev/preview` memberi respons yang sama seperti Worker.
+
+Ujian: 232 lulus (+18) ? peraturan semakan, dua borang contoh sebenar melalui
+pdf.js, respons laluan Worker (Hono) dan pariti middleware dev.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>

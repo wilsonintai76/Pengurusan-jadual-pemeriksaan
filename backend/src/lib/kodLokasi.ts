@@ -1,7 +1,7 @@
 /**
  * Kod lokasi KEW.PA-7 mempunyai DUA bentuk:
  *   Bangunan : `130101 / BGN / ALA / 01 / B01`  → kod / BGN / blok / aras / bilik
- *   Kawasan  : `130101 / KAW / 01`              → kod / KAW / kod kawasan
+ *   Luar Bangunan : `130101 / KAW / 01`        → kod / KAW / kod kawasan
  *
  * Pengekstrakan PDF/AI sering memulangkan kod yang terpotong, bercampur medan lain,
  * atau salah bentuk (KAW dianggap BGN). Modul ini menormalkan & mengesahkan kod
@@ -66,7 +66,7 @@ export function normalisasiKodLokasi(raw: unknown): string {
   }
 
   if (kategori === KOD_KAWASAN) {
-    // Kawasan terbuka: satu segmen sahaja (boleh mengandungi ruang, cth. RUMAH PENGARAH).
+    // Luar bangunan: satu segmen sahaja (boleh mengandungi ruang, cth. RUMAH PENGARAH).
     if (!segmen.length) return '';
     return `${negeri} / ${KOD_KAWASAN} / ${tail}`;
   }

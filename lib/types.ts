@@ -533,3 +533,15 @@ export interface Kewpa7Record {
   /** Kunci R2 dokumen sumber — digunakan untuk pautan sejarah KEW.PA-7 pada lokasi. */
   r2Key?: string;
 }
+
+/** Status kualiti hasil pengekstrakan KEW.PA-7 (dikira oleh `backend/src/lib/kewpa7Semakan.ts`). */
+export type Kewpa7StatusSemakan = 'yakin' | 'semak' | 'kuarantin';
+
+export interface Kewpa7Isu {
+  /** Kod isu stabil, cth. `TARIKH_TIADA`, `KOD_LOKASI_TIDAK_SAH`. */
+  kod: string;
+  tahap: 'kuarantin' | 'semak';
+  /** Laluan medan, cth. `kodLokasi`, `senaraiAset[3].tarikhPenempatan`. */
+  medan: string;
+  mesej: string;
+}

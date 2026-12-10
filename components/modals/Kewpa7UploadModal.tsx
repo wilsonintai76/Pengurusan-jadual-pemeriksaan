@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Upload, Sparkles, CheckCircle2, AlertCircle, X, Plus, Trash2, Edit3, Database, Building, UserCheck, Layers, RefreshCw, Users } from 'lucide-react';
-import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab } from '@/lib/types';
+import { FileText, Upload, Sparkles, CheckCircle2, AlertCircle, AlertTriangle, ShieldAlert, X, Plus, Trash2, Edit3, Database, Building, UserCheck, Layers, RefreshCw, Users } from 'lucide-react';
+import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab, Kewpa7Isu, Kewpa7StatusSemakan } from '@/lib/types';
 import { useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
 import { KEWPA7_EXTRACT_URL } from '@/lib/apiConfig';
@@ -38,6 +38,15 @@ export default function Kewpa7UploadModal({
     missing: string[];
     preview: string;
   } | null>(null);
+  /**
+   * Semakan kualiti daripada pelayan (`status` + `issues`). Status `kuarantin` bermaksud
+   * pengekstrakan tidak boleh dipercayai — simpan disekat sehingga pentadbir mengesahkan.
+   */
+  const [semakan, setSemakan] = useState<{
+    status: Kewpa7StatusSemakan;
+    isu: Kewpa7Isu[];
+  } | null>(null);
+  const [semakanDisahkan, setSemakanDisahkan] = useState(false);
   const [matchedLocation, setMatchedLocation] = useState<{
     id: string;
     kodRuang: string;
@@ -50,6 +59,7 @@ export default function Kewpa7UploadModal({
     Array<{
       data: any;
       matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
+      semakan: { status: Kewpa7StatusSemakan; isu: Kewpa7Isu[] } | null;
     }>
   >([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -151,6 +161,7 @@ export default function Kewpa7UploadModal({
       pegawaiBertanggungjawabList: [],
       senaraiAset: [],
     });
+    terapkanSemakan(null);
     setStep('review');
   };
 
@@ -179,6 +190,17 @@ export default function Kewpa7UploadModal({
         : null
     );
 
+  /** Semakan kualiti per lokasi — disimpan bersama baris gilir supaya PDF berbilang lokasi konsisten. */
+  const semakanDaripada = (payload: any) =>
+    payload?.status
+      ? { status: payload.status as Kewpa7StatusSemakan, isu: (payload.issues ?? []) as Kewpa7Isu[] }
+      : null;
+
+  const terapkanSemakan = (nilai: { status: Kewpa7StatusSemakan; isu: Kewpa7Isu[] } | null) => {
+    setSemakan(nilai);
+    setSemakanDisahkan(false);
+  };
+
   /** Selepas simpan: PDF berbilang lokasi diteruskan ke lokasi seterusnya, jika tidak modal ditutup. */
   const finishOrNext = () => {
     if (queueIndex < queue.length - 1) {
@@ -186,6 +208,7 @@ export default function Kewpa7UploadModal({
       setQueueIndex(queueIndex + 1);
       applyEntry(next.data, next.matched);
       setDiagnosticFrom({});
+      terapkanSemakan(next.semakan);
       setStep('review');
       return;
     }
@@ -230,15 +253,27 @@ export default function Kewpa7UploadModal({
         const entries: Array<{
           data: any;
           matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
+          semakan: { status: Kewpa7StatusSemakan; isu: Kewpa7Isu[] } | null;
         }> =
           Array.isArray(payload.lokasiList) && payload.lokasiList.length > 1
-            ? payload.lokasiList.map((item: any) => ({ data: item.data, matched: item.matchedLocation ?? null }))
-            : [{ data: payload.data, matched: payload.matchedLocation ?? null }];
+            ? payload.lokasiList.map((item: any) => ({
+                data: item.data,
+                matched: item.matchedLocation ?? null,
+                semakan: semakanDaripada(item),
+              }))
+            : [
+                {
+                  data: payload.data,
+                  matched: payload.matchedLocation ?? null,
+                  semakan: semakanDaripada(payload),
+                },
+              ];
 
         setQueue(entries);
         setQueueIndex(0);
         applyEntry(entries[0].data, entries[0].matched);
         setDiagnosticFrom(payload);
+        terapkanSemakan(entries[0].semakan);
         setR2Key(String(payload.r2Key ?? ''));
         setTimeout(() => setStep('review'), 400);
       } else {
@@ -335,6 +370,14 @@ export default function Kewpa7UploadModal({
   // Final Save to Edge D1
   const handleSaveToD1 = async () => {
     if (isSaving) return;
+
+    // Fail-safe: status `kuarantin` hanya boleh disimpan selepas pentadbir mengesahkan.
+    if (semakan?.status === 'kuarantin' && !semakanDisahkan) {
+      alert(
+        'Pengekstrakan KEW.PA-7 ini dikuarantin. Sila semak isu yang dipaparkan dan tandakan pengesahan sebelum menyimpan.'
+      );
+      return;
+    }
 
     if (!formData.lokasi || !formData.kodLokasi) {
       alert('Sila pastikan Nama Lokasi dan Kod Lokasi lengkap.');
@@ -620,6 +663,63 @@ export default function Kewpa7UploadModal({
                   </span>
                 </div>
               </div>
+
+              {semakan && semakan.status !== 'yakin' && (
+                <div
+                  className={`p-3.5 rounded-xl text-xs space-y-2 border ${
+                    semakan.status === 'kuarantin'
+                      ? 'bg-rose-50 border-rose-300 text-rose-950'
+                      : 'bg-amber-50 border-amber-300 text-amber-950'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    {semakan.status === 'kuarantin' ? (
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1">
+                      <div className="font-bold">
+                        {semakan.status === 'kuarantin'
+                          ? 'Pengekstrakan tidak boleh dipercayai — semak sebelum simpan'
+                          : `Semakan automatik: ${semakan.isu.length} perkara perlu disemak`}
+                      </div>
+                      <div className="text-[11px]">
+                        {semakan.status === 'kuarantin'
+                          ? 'Kod lokasi atau senarai aset tidak lengkap. Betulkan medan di bawah; data tidak akan disimpan sehingga anda mengesahkannya.'
+                          : 'Data boleh disimpan, tetapi semak medan berikut supaya maklumat KEW.PA-7 tepat.'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <ul className="space-y-1 pl-6 list-disc text-[11px]">
+                    {semakan.isu.slice(0, 8).map((isu, indeks) => (
+                      <li key={`${isu.kod}-${indeks}`}>
+                        <span className="font-mono text-[10px] opacity-70">{isu.medan}</span> — {isu.mesej}
+                      </li>
+                    ))}
+                    {semakan.isu.length > 8 && (
+                      <li className="list-none font-semibold">
+                        …dan {semakan.isu.length - 8} perkara lagi (lihat laporan pengekstrakan).
+                      </li>
+                    )}
+                  </ul>
+
+                  {semakan.status === 'kuarantin' && (
+                    <label className="flex items-start gap-2 bg-white/70 border border-rose-200 rounded-lg p-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={semakanDisahkan}
+                        onChange={(event) => setSemakanDisahkan(event.target.checked)}
+                        className="mt-0.5 accent-rose-600"
+                      />
+                      <span className="text-[11px]">
+                        Saya telah menyemak medan di atas dan mahu simpan data ini juga.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
 
               {matchedLocation && (
                 <div className="bg-sky-50 border border-sky-300 p-3.5 rounded-xl text-sky-950 text-xs space-y-1">
@@ -971,7 +1071,7 @@ export default function Kewpa7UploadModal({
               <button
                 type="button"
                 onClick={handleSaveToD1}
-                disabled={isSaving}
+                disabled={isSaving || (semakan?.status === 'kuarantin' && !semakanDisahkan)}
                 className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Database className="w-4 h-4 text-slate-950" />

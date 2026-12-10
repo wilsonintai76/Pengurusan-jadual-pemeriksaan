@@ -28,6 +28,11 @@ Saluran paip tiga lapis — AI hanya digunakan apabila perlu:
 Medan `source` pada respons menunjukkan lapisan yang digunakan, contoh
 `pdf.js (tempatan) | Heuristik teks | R2 Storage` atau `Workers AI toMarkdown | @cf/meta/llama-3.1-8b-instruct | R2 Storage`.
 
+Respons turut membawa `status` (`yakin` / `semak` / `kuarantin`), `issues[]` (kod isu, medan,
+mesej) dan `parserVersion` daripada [`backend/src/lib/kewpa7Semakan.ts`](backend/src/lib/kewpa7Semakan.ts).
+Modal muat naik memaparkan isu tersebut; bagi `kuarantin`, butang simpan **disekat** sehingga
+pentadbir menandakan pengesahan — data ragu tidak masuk ke D1 secara senyap.
+
 **Pegawai Bertanggungjawab** bagi setiap lokasi dipilih daripada **Direktori Pegawai** (julat ikut jabatan, jawatan diisi automatik) dan boleh dibiarkan kosong sehingga lantikan Penyelia Lokasi bagi ruang tersebut ditetapkan dalam Direktori Pegawai. Lokasi tanpa pegawai dipaparkan sebagai *Belum Dilantik*.
 
 #### Pengekstrakan kod lokasi (KAW vs BGN)
@@ -64,6 +69,41 @@ mengendalikan kedua-dua susunan:
 Baris tetap borang (tajuk medan, `Tandatangan`, `Nota`, `(a) Disediakan oleh`, `(b) Disahkan oleh`,
 titik-titik tandatangan) dikecualikan supaya ia tidak menjadi keterangan aset. Pegawai
 **"Disahkan oleh"** (penyelia lokasi) didahulukan dalam `pegawaiBertanggungjawabList`.
+
+#### Pengekstrakan pukal (CLI) — `npm run kewpa7:extract`
+
+Untuk migrasi/audit beratus borang, gunakan CLI yang **berkongsi penghurai dan peraturan semakan
+yang sama** dengan Worker ([`scripts/kewpa7-extract.mjs`](scripts/kewpa7-extract.mjs) mengimport
+[`backend/src/lib/kewpa7Text.ts`](backend/src/lib/kewpa7Text.ts) dan
+[`backend/src/lib/kewpa7Semakan.ts`](backend/src/lib/kewpa7Semakan.ts)) — tiada laluan kedua yang
+boleh menyimpang.
+
+```bash
+# folder (rekursif)
+npm run kewpa7:extract -- --in "D:\borang-kewpa7" --out hasil-kewpa7
+
+# fail tertentu
+npm run kewpa7:extract -- --in "borang/a.pdf" --in "borang/b.pdf"
+
+# gagal (kod keluar 2) jika ada rekod dikuarantin — sesuai untuk CI
+npm run kewpa7:extract -- --in sample --fail-on-kuarantin
+```
+
+Output: satu JSON per PDF (struktur folder dikekalkan), `laporan.json` (ringkasan) dan
+`laporan.csv` (satu baris per lokasi, sedia dibuka dalam Excel).
+
+Setiap lokasi diberi status:
+
+| Status | Maksud | Contoh pencetus |
+| --- | --- | --- |
+| `yakin` | tiada isu; selamat disimpan | semua medan & aset lengkap |
+| `semak` | boleh dipakai tetapi perlu pandangan manusia | tarikh/keterangan hilang, tarikh masa depan, No. Siri berulang, penyelia belum dilantik, kod lokasi ditulis semula |
+| `kuarantin` | jangan simpan tanpa pembetulan | kod lokasi tiada/tidak sah, tiada baris aset, PDF tiada lapisan teks |
+
+Setiap JSON juga menyimpan `sha256`, `parserVersion` dan `diekstrakPada` supaya hasil boleh
+diulang dan dibandingkan (idempotensi). PDF imbasan dikuarantin dengan kod `TIADA_LAPISAN_TEKS` —
+jalankan OCR (cth. PaddleOCR/Tesseract) dahulu, kemudian jalankan semula CLI. Folder hasil
+(`kewpa7-hasil-*/`) diabaikan oleh git kerana ia mengandungi nama pegawai sebenar.
 
 ### Borang & jadual lokasi (`Direktori Lokasi`)
 

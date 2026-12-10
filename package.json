@@ -18,7 +18,8 @@
     "worker:dev": "wrangler dev --config backend/wrangler.jsonc",
     "worker:deploy": "node scripts/deploy.mjs --backend-only",
     "d1:migrate": "wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql",
-    "d1:migrate:local": "wrangler d1 execute poliku-aset-d1 --local --config backend/wrangler.jsonc --file=backend/schema.sql"
+    "d1:migrate:local": "wrangler d1 execute poliku-aset-d1 --local --config backend/wrangler.jsonc --file=backend/schema.sql",
+    "kewpa7:extract": "node scripts/kewpa7-extract.mjs"
   },
   "dependencies": {
     "autoprefixer": "^10.4.21",

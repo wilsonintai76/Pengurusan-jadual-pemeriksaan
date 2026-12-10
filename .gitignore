@@ -15,3 +15,6 @@ backup-*.sql
 backend/.wrangler-dryrun/
 .wrangler-dryrun/
 
+# hasil pengekstrakan pukal KEW.PA-7 (mengandungi nama pegawai sebenar)
+kewpa7-hasil-*/
+

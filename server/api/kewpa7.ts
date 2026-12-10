@@ -1,6 +1,7 @@
 import type { ApiEnv } from './env.ts';
 import { normalisasiKodLokasi } from '../../backend/src/lib/kodLokasi.ts';
-import { parseKewpa7Multi, parseKewpa7Text } from '../../backend/src/lib/kewpa7Text.ts';
+import { KEWPA7_PARSER_VERSION, parseKewpa7Multi, parseKewpa7Text } from '../../backend/src/lib/kewpa7Text.ts';
+import { semakKewpa7 } from '../../backend/src/lib/kewpa7Semakan.ts';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -58,14 +59,18 @@ export async function handleKewpa7Extract(
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // TIER 1: Fast deterministic extraction via pdf-parse & regex rules
+    // TIER 1: Pengekstrakan deterministik (pdf.js + penghurai yang sama seperti Worker)
     if (file.type === 'application/pdf' || fileName.endsWith('.pdf')) {
       const regexData = await extractWithPdfJsAndRegex(buffer);
       if (regexData) {
+        const semakan = semakKewpa7(regexData);
         return jsonResponse({
           success: true,
-          source: 'PDF.js / Regex Engine (Fast Tier 1)',
+          source: 'PDF.js / Heuristik teks (Tier 1)',
           data: regexData,
+          status: semakan.status,
+          issues: semakan.isu,
+          parserVersion: KEWPA7_PARSER_VERSION,
         });
       }
     }
@@ -138,10 +143,15 @@ Luar Bangunan (KAW) = 130101 / KAW / KOD KAWASAN (tiada blok, tiada aras). Janga
             parsed.kodLokasi = normalisasiKodLokasi(parsed.kodLokasi);
           }
 
+          const semakanAi = semakKewpa7(parsed as never);
+
           return jsonResponse({
             success: true,
             source: `Cloudflare Workers AI (${model}) (Tier 2)`,
             data: parsed,
+            status: semakanAi.status,
+            issues: semakanAi.isu,
+            parserVersion: KEWPA7_PARSER_VERSION,
           });
         }
       } catch (cfAiError) {

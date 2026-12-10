@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { Bindings } from '../types';
-import { parseKewpa7Multi, parseKewpa7Text, type Kewpa7Extracted } from '../lib/kewpa7Text';
+import { parseKewpa7Multi, parseKewpa7Text, KEWPA7_PARSER_VERSION, type Kewpa7Extracted } from '../lib/kewpa7Text';
 import { normalisasiKodLokasi } from '../lib/kodLokasi';
+import { semakKewpa7 } from '../lib/kewpa7Semakan';
 
 /** Ambil objek JSON pertama daripada output model (buang blok kod / teks tambahan). */
 function parseStructuredJson(raw: unknown): any | null {
@@ -154,6 +155,9 @@ ${extractedText.slice(0, 12000)}
         );
       }
 
+      // Semakan kualiti (fail-safe): UI mesti tahu jika pengekstrakan ragu-ragu sebelum simpan.
+      const semakan = semakKewpa7(extractedData);
+
       // Step C: Record in Cloudflare D1
       if (c.env.DB) {
         try {
@@ -165,7 +169,16 @@ ${extractedText.slice(0, 12000)}
             r2Key,
             file.name,
             file.size,
-            JSON.stringify({ ...extractedData, _textSample: extractedText.slice(0, 3000) }),
+            JSON.stringify({
+              ...extractedData,
+              // Jejak audit tanpa perubahan skema: versi penghurai, status & isu semakan.
+              _meta: {
+                parserVersion: KEWPA7_PARSER_VERSION,
+                status: semakan.status,
+                isu: semakan.isu,
+              },
+              _textSample: extractedText.slice(0, 3000),
+            }),
             aiModelUsed
           ).run();
         } catch (dbErr) {
@@ -199,10 +212,15 @@ ${extractedText.slice(0, 12000)}
       const lokasiList =
         lokasiSemua.length > 1
           ? await Promise.all(
-              lokasiSemua.map(async (item) => ({
-                data: item,
-                matchedLocation: await padanLokasi(String(item.kodLokasi ?? '').trim()),
-              }))
+              lokasiSemua.map(async (item) => {
+                const semakanItem = semakKewpa7(item);
+                return {
+                  data: item,
+                  matchedLocation: await padanLokasi(String(item.kodLokasi ?? '').trim()),
+                  status: semakanItem.status,
+                  issues: semakanItem.isu,
+                };
+              })
             )
           : undefined;
 
@@ -214,6 +232,10 @@ ${extractedText.slice(0, 12000)}
         matchedLocation,
         lokasiList,
         missingFields,
+        // Status & isu semakan — UI menyekat simpan bagi status `kuarantin`.
+        status: semakan.status,
+        issues: semakan.isu,
+        parserVersion: KEWPA7_PARSER_VERSION,
         textPreview: missingFields.length ? extractedText.slice(0, 800) : undefined,
       });
 

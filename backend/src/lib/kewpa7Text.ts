@@ -1,5 +1,14 @@
 import { normalisasiKodLokasi } from './kodLokasi.ts';
 
+/**
+ * Versi penghurai KEW.PA-7. Naikkan apabila peraturan pengekstrakan berubah supaya hasil
+ * lama (disimpan dalam `kewpa7_documents`) boleh dibandingkan dan dijana semula.
+ */
+export const KEWPA7_PARSER_VERSION = '2.1.0';
+
+/** Keterangan lalai apabila baris aset tiada keterangan yang boleh dibaca. */
+export const KETERANGAN_LALAI = 'Aset alih';
+
 export interface Kewpa7Officer {
   id: string;
   nama: string;
@@ -396,7 +405,7 @@ export function parseKewpa7Text(text: string): Kewpa7Extracted | null {
     assets.push({
       bil: assets.length + 1,
       noSiriPendaftaran: noSiri,
-      keteranganAset: keterangan || 'Aset alih',
+      keteranganAset: keterangan || KETERANGAN_LALAI,
       tarikhPenempatan: date,
       statusFizikal: status,
     });
