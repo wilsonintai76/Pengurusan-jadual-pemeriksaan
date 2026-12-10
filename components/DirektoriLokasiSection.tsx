@@ -13,8 +13,6 @@ import { authHeaders } from '@/lib/authClient';
 import DirektoriLokasiMapView from './DirektoriLokasiMapView';
 import DirektoriBangunanMapView from './DirektoriBangunanMapView';
 
-const FILTER_LUAR_BANGUNAN = '__KAW__';
-
 interface DirektoriLokasiSectionProps {
   locations: LocationInfo[];
   currentUser: UserSession | null;
@@ -53,7 +51,11 @@ export default function DirektoriLokasiSection({
   const canEditLocation = (loc: LocationInfo) => canManageLocation(manageScope, loc);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState(initialDeptFilter);
-  const [selectedBangunan, setSelectedBangunan] = useState('');  const [selectedStatus, setSelectedStatus] = useState<string>('');
+  /** Jenis kod KEW.PA-7: '' (semua) | 'BGN' | 'KAW'. */
+  const [selectedJenis, setSelectedJenis] = useState<'' | 'BGN' | 'KAW'>('');
+  const [selectedBangunan, setSelectedBangunan] = useState('');
+  const [selectedAras, setSelectedAras] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState<string>('');
   const [viewMode, setViewMode] = useState<'list' | 'map' | 'bangunan'>('list');
   const [highlightMapLocationId, setHighlightMapLocationId] = useState<string | undefined>(undefined);
 
@@ -438,17 +440,28 @@ export default function DirektoriLokasiSection({
         namaPenjaga.includes(kataKunci) ||
         loc.bangunan.toLowerCase().includes(kataKunci);
 
+      const jenis = jenisKodLokasi(loc.kodRuang);
       const matchDept = selectedDept ? loc.jabatan === selectedDept : true;
-      const matchBangunan = selectedBangunan
-        ? selectedBangunan === FILTER_LUAR_BANGUNAN
-          ? jenisKodLokasi(loc.kodRuang) === 'KAW'
-          : loc.bangunan === selectedBangunan && jenisKodLokasi(loc.kodRuang) !== 'KAW'
-        : true;
+      const matchJenis = selectedJenis ? jenis === selectedJenis : true;
+      // Bangunan & aras hanya bermakna bagi ruang bangunan (BGN); luar bangunan tiada aras.
+      const bangunanBerkenaan = selectedJenis === 'KAW' ? false : jenis !== 'KAW';
+      const matchBangunan =
+        selectedBangunan && bangunanBerkenaan ? loc.bangunan === selectedBangunan : true;
+      const matchAras =
+        selectedAras && bangunanBerkenaan ? (loc.aras || '').trim() === selectedAras : true;
       const matchStatus = selectedStatus ? loc.statusPemeriksaan === selectedStatus : true;
 
-      return matchSearch && matchDept && matchBangunan && matchStatus;
+      return matchSearch && matchDept && matchJenis && matchBangunan && matchAras && matchStatus;
     });
-  }, [locations, searchTerm, selectedDept, selectedBangunan, selectedStatus]);
+  }, [
+    locations,
+    searchTerm,
+    selectedDept,
+    selectedJenis,
+    selectedBangunan,
+    selectedAras,
+    selectedStatus,
+  ]);
 
   // Senarai bangunan/blok sebenar daripada data KEW.PA-7 (luar bangunan diasingkan)
   const senaraiBangunan = useMemo(() => {
@@ -466,6 +479,19 @@ export default function DirektoriLokasiSection({
     () => locations.filter((loc) => jenisKodLokasi(loc.kodRuang) === 'KAW').length,
     [locations]
   );
+
+  /** Aras yang wujud pada ruang bangunan, ditapis mengikut jabatan & bangunan terpilih. */
+  const senaraiAras = useMemo(() => {
+    const set = new Set<string>();
+    locations.forEach((loc) => {
+      if (jenisKodLokasi(loc.kodRuang) === 'KAW') return;
+      if (selectedDept && loc.jabatan !== selectedDept) return;
+      if (selectedBangunan && loc.bangunan !== selectedBangunan) return;
+      const aras = (loc.aras || '').trim();
+      if (aras) set.add(aras);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [locations, selectedDept, selectedBangunan]);
 
   // Aggregate stats
   const stats = useMemo(() => {
@@ -668,19 +694,19 @@ export default function DirektoriLokasiSection({
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           
           {/* Search Keyword */}
-          <div className="md:col-span-4 relative">
+          <div className="md:col-span-3 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari kod ruang, nama makmal, penjaga, atau blok..."
+              placeholder="Cari kod ruang, nama, penjaga, blok..."
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400 transition"
             />
           </div>
 
           {/* Department Filter */}
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <select
               value={selectedDept}
               onChange={(e) => setSelectedDept(e.target.value)}
@@ -695,30 +721,68 @@ export default function DirektoriLokasiSection({
             </select>
           </div>
 
-          {/* Jenis & Bangunan / Blok Filter — bangunan dan luar bangunan diasingkan */}
-          <div className="md:col-span-3">
+          {/* Jenis Lokasi: Bangunan (BGN) / Luar Bangunan (KAW) */}
+          <div className="md:col-span-2">
             <select
-              value={selectedBangunan}
-              onChange={(e) => setSelectedBangunan(e.target.value)}
+              value={selectedJenis}
+              onChange={(e) => {
+                const jenis = e.target.value as '' | 'BGN' | 'KAW';
+                setSelectedJenis(jenis);
+                // Luar bangunan tiada blok/aras — kosongkan penapis tersebut.
+                if (jenis === 'KAW') {
+                  setSelectedBangunan('');
+                  setSelectedAras('');
+                }
+              }}
+              title="Jenis kod lokasi KEW.PA-7"
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none font-medium"
             >
-              <option value="">Semua Lokasi ({locations.length})</option>
-              {jumlahLuarBangunan > 0 && (
-                <optgroup label="Luar Bangunan (KAW)">
-                  <option value={FILTER_LUAR_BANGUNAN}>
-                    Luar Bangunan (KAW) — {jumlahLuarBangunan} ruang
-                  </option>
-                </optgroup>
-              )}
-              {senaraiBangunan.length > 0 && (
-                <optgroup label={`Bangunan / Blok (${senaraiBangunan.length})`}>
-                  {senaraiBangunan.map((nama) => (
-                    <option key={nama} value={nama}>
-                      {nama}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              <option value="">Semua Jenis Lokasi</option>
+              <option value="BGN">Bangunan (BGN)</option>
+              <option value="KAW">Luar Bangunan (KAW) — {jumlahLuarBangunan}</option>
+            </select>
+          </div>
+
+          {/* Bangunan / Blok Filter */}
+          <div className="md:col-span-2">
+            <select
+              value={selectedBangunan}
+              onChange={(e) => {
+                setSelectedBangunan(e.target.value);
+                setSelectedAras('');
+              }}
+              disabled={selectedJenis === 'KAW'}
+              title={selectedJenis === 'KAW' ? 'Luar bangunan tiada blok' : 'Bangunan / Blok'}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {selectedJenis === 'KAW'
+                  ? 'Tiada blok (KAW)'
+                  : `Semua Bangunan / Blok (${senaraiBangunan.length})`}
+              </option>
+              {senaraiBangunan.map((nama) => (
+                <option key={nama} value={nama}>
+                  {nama}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Aras / Tingkat Filter */}
+          <div className="md:col-span-1">
+            <select
+              value={selectedAras}
+              onChange={(e) => setSelectedAras(e.target.value)}
+              disabled={selectedJenis === 'KAW'}
+              title={selectedJenis === 'KAW' ? 'Luar bangunan tiada aras' : 'Aras / Tingkat'}
+              className="w-full px-2 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">{selectedJenis === 'KAW' ? '—' : 'Semua Aras'}</option>
+              {senaraiAras.map((aras) => (
+                <option key={aras} value={aras}>
+                  {aras}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -739,7 +803,7 @@ export default function DirektoriLokasiSection({
         </div>
 
         {/* Active Filter Tags */}
-        {(searchTerm || selectedDept || selectedBangunan || selectedStatus) && (
+        {(searchTerm || selectedDept || selectedJenis || selectedBangunan || selectedAras || selectedStatus) && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
             <span className="text-[11px] font-semibold text-slate-500">Penapis Aktif:</span>
             {selectedDept && (
@@ -748,18 +812,28 @@ export default function DirektoriLokasiSection({
                 <button onClick={() => setSelectedDept('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
               </span>
             )}
-            {selectedBangunan && (
+            {selectedJenis && (
               <span
                 className={`px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border ${
-                  selectedBangunan === FILTER_LUAR_BANGUNAN
+                  selectedJenis === 'KAW'
                     ? 'bg-amber-50 text-amber-800 border-amber-200'
-                    : 'bg-sky-50 text-sky-800 border border-sky-200'
+                    : 'bg-indigo-50 text-indigo-800 border-indigo-200'
                 }`}
               >
-                {selectedBangunan === FILTER_LUAR_BANGUNAN
-                  ? 'Luar Bangunan (KAW)'
-                  : `Bangunan: ${selectedBangunan}`}
+                Jenis: {selectedJenis === 'KAW' ? 'Luar Bangunan (KAW)' : 'Bangunan (BGN)'}
+                <button onClick={() => setSelectedJenis('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
+              </span>
+            )}
+            {selectedBangunan && (
+              <span className="bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border border-sky-200">
+                Bangunan: {selectedBangunan}
                 <button onClick={() => setSelectedBangunan('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
+              </span>
+            )}
+            {selectedAras && (
+              <span className="bg-cyan-50 text-cyan-800 px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border border-cyan-200">
+                Aras: {selectedAras}
+                <button onClick={() => setSelectedAras('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
               </span>
             )}
             {selectedStatus && (
@@ -778,7 +852,9 @@ export default function DirektoriLokasiSection({
               onClick={() => {
                 setSearchTerm('');
                 setSelectedDept('');
+                setSelectedJenis('');
                 setSelectedBangunan('');
+                setSelectedAras('');
                 setSelectedStatus('');
               }}
               className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold ml-2 underline"

@@ -231,6 +231,8 @@ yang diekstrak (contoh `PPAJ` → `PENOLONG_PEGAWAI_ASET`); jawatan tidak dikena
 
 Jadual direktori memaparkan **Kod Lokasi**, Nama & Bangunan/Aras, Jabatan, **Penyelia Lokasi**, **Bil. Aset**, Status dan Tindakan. Lajur Kategori Ruang dibuang (penapis kategori dikekalkan) kerana kategori sudah terwakili oleh kod lokasi.
 
+Penapis baris: **carian** (kod, nama, semua penjaga, blok), **Jabatan**, **Jenis Lokasi** (`Bangunan (BGN)` / `Luar Bangunan (KAW)`), **Bangunan / Blok**, **Aras**, dan **Status**. Bangunan & Aras dilumpuhkan apabila `Luar Bangunan (KAW)` dipilih kerana kod KAW tiada blok/aras; senarai Aras mengecil mengikut Jabatan dan Bangunan yang dipilih.
+
 **Lihat lokasi pada peta** dibuat dengan menekan **nama lokasi / bangunan** (ikon pin) — ia terus membuka
 peta imej kampus pada bangunan berkenaan. Tiada koordinat GPS disimpan atau dipaparkan.
 
