@@ -837,11 +837,13 @@ ditambah semula (guard dalam [`scripts/deploy.mjs`](scripts/deploy.mjs)).
 | --- | --- |
 | Akademik | `JKA`, `JKM`, `JKPK`, `JKE`, `JTMK`, `JP`, `JMSK`, `JPA` |
 | Unit sokongan | `JHEP`, `JSKK`, `UKP`, `UKK`, `UJK`, `UPIK`, `UPPSI`, `ULPL`, `CISEC` |
-| Unit pentadbiran / perkhidmatan | `UPLI`, `UKEU`, `UIDM`, `UPEP`, `UP`, `UPKK`, `UPS`, `UICT`, `CTGEO`, `UPKESH`, `UPA` |
+| Unit pentadbiran / perkhidmatan | `UPLI`, `UK`, `UIDM`, `UPEP`, `UP`, `UPKK`, `UPS`, `UICT`, `CTGEO`, `UPSK`, `UPA` |
 
-Tiga kod diterbitkan daripada nama kerana carta organisasi tidak memberikan akronim: `UJK` (Unit Jaminan
-Kualiti), `UKEU` (Unit Keusahawanan) dan `UPKESH` (Unit Pengurusan Keselamatan dan Kesihatan). Kod tidak
-boleh diubah selepas dicipta, jadi tetapkan semula melalui UI jika sekolah menggunakan singkatan lain.
+Hanya `UJK` (Unit Jaminan Kualiti) diterbitkan daripada nama kerana carta organisasi tiada akronim;
+`UK` (Unit Keusahawanan) dan `UPSK` (Unit Pengurusan Keselamatan dan Kesihatan) ialah kod pilihan sekolah
+(lihat [`backend/migrations/2026-12-10-tukar-kod-unit.sql`](backend/migrations/2026-12-10-tukar-kod-unit.sql)).
+Kod jabatan tidak boleh diubah selepas dicipta — migrasi pertukaran memindahkan semua rujukan
+(pegawai, lokasi, jadual, audit, `role_assignments`, `department_settings`) sebelum memadam kod lama.
 
 | Laluan | Kebenaran | Nota |
 | --- | --- | --- |

@@ -742,7 +742,7 @@ INSERT INTO _seed_departments (id, nama, cp) VALUES
   ('CISEC', 'Corporate, Industrial Services & Employability Centre', NULL),
   -- Unit pentadbiran / perkhidmatan
   ('UPLI',  'Unit Perhubungan dan Latihan Industri', NULL),
-  ('UKEU',  'Unit Keusahawanan', NULL),
+  ('UK',    'Unit Keusahawanan', NULL),
   ('UIDM',  'Unit Pembangunan Instruksional & Multimedia', NULL),
   ('UPEP',  'Unit Pemeriksaan', NULL),
   ('UP',    'Unit Perpustakaan', NULL),
@@ -750,7 +750,7 @@ INSERT INTO _seed_departments (id, nama, cp) VALUES
   ('UPS',   'Unit Pembangunan dan Senggaraan', NULL),
   ('UICT',  'Unit Teknologi Maklumat & Komunikasi', NULL),
   ('CTGEO', 'Centre of Technology Geomatic', NULL),
-  ('UPKESH','Unit Pengurusan Keselamatan dan Kesihatan', NULL),
+  ('UPSK',  'Unit Pengurusan Keselamatan dan Kesihatan', NULL),
   ('UPA',   'Unit Pengurusan Aset', NULL);
 
 CREATE TABLE IF NOT EXISTS _seed_guard (kosong INTEGER);

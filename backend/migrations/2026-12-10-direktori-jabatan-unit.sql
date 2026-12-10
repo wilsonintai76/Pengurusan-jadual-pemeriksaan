@@ -7,8 +7,9 @@
 -- (lihat guard dalam scripts/deploy.mjs); jabatan yang dipadam selepas itu
 -- tidak akan ditambah semula.
 --
--- Nota: id tanpa akronim dalam carta organisasi (UJK, UKEU, UPKESH) diterbitkan
--- daripada nama unit. Semua id sepadan dengan yang dipaparkan pada UI.
+-- Nota: kod mengikut akronim carta organisasi; bagi unit tanpa akronim, `UJK` (Unit
+-- Jaminan Kualiti) diterbitkan daripada nama, manakala `UK` (Unit Keusahawanan) dan
+-- `UPSK` (Unit Pengurusan Keselamatan dan Kesihatan) ialah pilihan sekolah.
 -- --------------------------------------------------------------------
 
 INSERT OR IGNORE INTO departments (id, nama) VALUES
@@ -33,7 +34,7 @@ INSERT OR IGNORE INTO departments (id, nama) VALUES
   ('CISEC', 'Corporate, Industrial Services & Employability Centre'),
   -- Unit pentadbiran / perkhidmatan
   ('UPLI',  'Unit Perhubungan dan Latihan Industri'),
-  ('UKEU',  'Unit Keusahawanan'),
+  ('UK',    'Unit Keusahawanan'),
   ('UIDM',  'Unit Pembangunan Instruksional & Multimedia'),
   ('UPEP',  'Unit Pemeriksaan'),
   ('UP',    'Unit Perpustakaan'),
@@ -41,5 +42,5 @@ INSERT OR IGNORE INTO departments (id, nama) VALUES
   ('UPS',   'Unit Pembangunan dan Senggaraan'),
   ('UICT',  'Unit Teknologi Maklumat & Komunikasi'),
   ('CTGEO', 'Centre of Technology Geomatic'),
-  ('UPKESH','Unit Pengurusan Keselamatan dan Kesihatan'),
+  ('UPSK',  'Unit Pengurusan Keselamatan dan Kesihatan'),
   ('UPA',   'Unit Pengurusan Aset');

@@ -216,6 +216,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Kod unit tanpa akronim rasmi ditukar kepada pilihan sekolah (UKEU→UK, UPKESH→UPSK).
+    const kodUnitLama = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM departments WHERE id = \'UKEU\'"',
+      { capture: true }
+    );
+    if (/"n"\s*:\s*1/.test(kodUnitLama)) {
+      console.log('\u25b8 Migrasi: tukar kod unit UK / UPSK\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-10-tukar-kod-unit.sql'
+      );
+    }
+
     // Jejak audit pengekstrakan KEW.PA-7 (hash, versi penghurai, status semakan).
     const kewpa7Columns = run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(kewpa7_documents)"',
