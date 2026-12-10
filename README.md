@@ -989,6 +989,34 @@ npm run deploy:frontend  # build & deploy frontend sahaja
 ```
 Flag tambahan: `node scripts/deploy.mjs --skip-migrate` untuk melangkau migrasi skema.
 
+### Domain pengeluar (`inspect-able.com`)
+
+Portal boleh dihoskan pada domain berjenama. `workers_dev: true` dikekalkan dalam kedua-dua
+`wrangler.jsonc` supaya kegagalan langkah custom domain **tidak mematikan laman**.
+
+| Peranan | Domain sasaran | Worker |
+| --- | --- | --- |
+| Portal (SPA) | `www.inspect-able.com` | `portal-aset-poliku` |
+| API | `api.inspect-able.com` | `portal-aset-poliku-backend` |
+| E-mel (Resend) | `mail.inspect-able.com` | — (rekod MX/TXT sahaja) |
+
+**Prasyarat:** zon `inspect-able.com` mesti dalam akaun Cloudflare yang sama dengan Worker, dan
+token yang menjalankan `wrangler deploy` memerlukan **Zone:Read + DNS:Edit + Workers Routes:Edit**.
+Token OAuth lalai wrangler (workers/d1/pages sahaja) **tidak mencukupi**: percubaan `routes` gagal
+pada API `domains/records` dan boleh meninggalkan Worker tanpa laluan `workers.dev`.
+
+Cara selamat:
+
+1. Tambah custom domain melalui dashboard: **Workers & Pages → pilih Worker → Settings →
+   Domains & Routes → Add → Custom domain** (untuk kedua-dua Worker).
+2. Sahkan `curl https://api.inspect-able.com/health` → `ok`, kemudian tetapkan `VITE_API_URL`
+   dalam `.env.production` kepada `https://api.inspect-able.com` dan deploy semula frontend.
+3. Selepas itu barulah tambah blok `routes` dalam `wrangler.jsonc` supaya deploy seterusnya
+   mengekalkan domain tersebut.
+
+`.env.production` ialah sumber URL API awam: `scripts/deploy.mjs` mengutamakan `VITE_API_URL`
+eksplisit → nilai `.env.production` → URL `workers.dev` yang baru di-deploy.
+
 ### Takwim Perancangan Tahunan (Tetapan)
 
 #### Tarikh sesi & nilai mandatori pekeliling

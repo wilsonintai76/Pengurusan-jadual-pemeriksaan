@@ -10,6 +10,29 @@ import { assignDefaultRoleForOfficer, hasActiveRole, resolveDisplayRole, resolve
 import { getAuthUser, requireAuth, requireRole, type AppEnv } from '../middleware/auth';
 import { canManageDepartment, loadManageScope } from '../lib/permissions';
 import { resolveAccess } from '../lib/access';
+import { ciptaPenghantar, emelAkaunBaru, pautanPortal } from '../lib/email';
+
+/**
+ * Hantar e-mel akaun baharu (best-effort). Pulangkan status ringkas untuk UI supaya
+ * pentadbir tahu sama ada perlu menyerahkan kredensial secara manual.
+ */
+async function hantarEmelAkaunBaru(
+  env: Parameters<typeof ciptaPenghantar>[0],
+  input: { nama: string; emel: string; namaPengguna: string; kataLaluanSementara: string }
+): Promise<{ dihantar: boolean; sebab?: string }> {
+  const mesej = emelAkaunBaru({
+    nama: input.nama || input.namaPengguna,
+    namaPengguna: input.namaPengguna,
+    kataLaluanSementara: input.kataLaluanSementara,
+    pautan: pautanPortal(env),
+  });
+
+  const hasil = await ciptaPenghantar(env)({ kepada: input.emel, ...mesej });
+  if (!hasil.dihantar && !hasil.dilangkau) {
+    console.warn('E-mel akaun baharu tidak dihantar:', hasil.sebab);
+  }
+  return { dihantar: hasil.dihantar, sebab: hasil.sebab };
+}
 import type { DB } from '../lib/db';
 
 /**
@@ -369,6 +392,15 @@ export const officersRoute = new Hono<AppEnv>()
       // Kredensial dijana serta-merta; kata laluan hanya dipaparkan sekali kepada pentadbir.
       const credentials = await issueCredentials(c.env, id, emel, getAuthUser(c)?.id ?? null);
 
+      // Best-effort: e-mel butiran log masuk. Kegagalan e-mel TIDAK menggagalkan pendaftaran —
+      // pentadbir masih boleh menyerahkan kredensial yang dipulangkan di bawah.
+      const emelHasil = await hantarEmelAkaunBaru(c.env, {
+        nama: String(body.nama ?? '').trim(),
+        emel,
+        namaPengguna: credentials.username,
+        kataLaluanSementara: credentials.temporaryPassword,
+      });
+
       const saved = await withRoles(
         c.env.DB,
         await c.env.DB.prepare(`${OFFICER_SELECT} WHERE o.id = ?`).bind(id).first()
@@ -377,9 +409,12 @@ export const officersRoute = new Hono<AppEnv>()
       return c.json(
         {
           success: true,
-          message: 'Pegawai berjaya didaftarkan. Serahkan kredensial kepada pegawai berkenaan.',
+          message: emelHasil.dihantar
+            ? 'Pegawai berjaya didaftarkan. Butiran log masuk telah di-e-mel kepada pegawai.'
+            : 'Pegawai berjaya didaftarkan. Serahkan kredensial kepada pegawai berkenaan.',
           data: saved,
           credentials,
+          emel: emelHasil,
         },
         201
       );
@@ -560,20 +595,30 @@ export const officersRoute = new Hono<AppEnv>()
     const identifier = c.req.param('id');
     try {
       const officer = await c.env.DB.prepare(
-        'SELECT id, emel FROM officers WHERE id = ? OR emel = ? COLLATE NOCASE LIMIT 1'
+        'SELECT id, nama, emel FROM officers WHERE id = ? OR emel = ? COLLATE NOCASE LIMIT 1'
       )
         .bind(identifier, identifier)
-        .first<{ id: string; emel: string }>();
+        .first<{ id: string; nama: string; emel: string }>();
 
       if (!officer) {
         return c.json({ success: false, message: 'Pegawai tidak dijumpai.' }, 404);
       }
 
       const credentials = await issueCredentials(c.env, officer.id, officer.emel, getAuthUser(c)?.id ?? null);
+      const emel = await hantarEmelAkaunBaru(c.env, {
+        nama: officer.nama,
+        emel: officer.emel,
+        namaPengguna: credentials.username,
+        kataLaluanSementara: credentials.temporaryPassword,
+      });
+
       return c.json({
         success: true,
-        message: 'Kata laluan sementara baharu dijana. Kata laluan lama tidak lagi sah.',
+        message: emel.dihantar
+          ? 'Kata laluan sementara baharu dijana dan di-e-mel kepada pegawai. Kata laluan lama tidak lagi sah.'
+          : 'Kata laluan sementara baharu dijana. Kata laluan lama tidak lagi sah.',
         credentials,
+        emel,
       });
     } catch (e: any) {
       return c.json({ success: false, message: 'Gagal menjana kata laluan: ' + e.message }, 500);

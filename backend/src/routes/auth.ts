@@ -11,6 +11,13 @@ import {
   signToken,
   verifyPassword,
 } from '../lib/auth';
+import { ciptaPenghantar, emelDikonfigurasi, emelSetSemula, pautanPortal } from '../lib/email';
+import {
+  ciptaTokenSetSemula,
+  gunakanToken,
+  sahkanTokenSetSemula,
+  TOKEN_SAH_MINIT,
+} from '../lib/resetToken';
 
 const PROFILE_SELECT = `
   SELECT
@@ -256,5 +263,111 @@ export const authRoute = new Hono<AppEnv>()
       return c.json({ success: true, message: 'Kata laluan berjaya dikemaskini.' });
     } catch (e: any) {
       return c.json({ success: false, message: 'Ralat menukar kata laluan: ' + e.message }, 500);
+    }
+  })
+
+  // 5. LUPA KATA LALUAN — hantar pautan set semula ke e-mel rasmi pegawai.
+  //    Respons SENTIASA sama (200) supaya akaun yang wujud tidak boleh diteka.
+  .post('/forgot-password', async (c) => {
+    const responsGenerik = {
+      success: true,
+      message:
+        'Jika e-mel itu berdaftar dalam direktori pegawai, pautan set semula telah dihantar. Sila semak peti masuk anda.',
+    };
+
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const emel = String(body?.emel ?? '').trim();
+
+      if (!emel || !emel.includes('@')) {
+        return c.json(
+          { success: false, code: 'INVALID_INPUT', message: 'Sila masukkan e-mel rasmi anda.' },
+          400
+        );
+      }
+
+      if (!emelDikonfigurasi(c.env)) {
+        return c.json(
+          {
+            success: false,
+            code: 'EMAIL_NOT_CONFIGURED',
+            message:
+              'E-mel automatik belum dikonfigurasi. Hubungi Pentadbir Sistem untuk set semula kata laluan.',
+          },
+          503
+        );
+      }
+
+      const officer = await findOfficerByUsername(c.env.DB, emel);
+      // Tiada akaun / tiada kredensial → respons sama (elak pendedahan akaun).
+      if (officer) {
+        const { token } = await ciptaTokenSetSemula(c.env.DB, officer.id, TOKEN_SAH_MINIT);
+        const pautan = pautanPortal(c.env, `/tetap-semula?token=${encodeURIComponent(token)}`);
+        const mesej = emelSetSemula({ nama: officer.nama, pautan, minitSah: TOKEN_SAH_MINIT });
+        const hasil = await ciptaPenghantar(c.env)({ kepada: officer.emel, ...mesej });
+        if (!hasil.dihantar) {
+          console.warn('E-mel set semula tidak dihantar:', hasil.sebab);
+        }
+      }
+
+      return c.json(responsGenerik);
+    } catch (e: any) {
+      return c.json({ success: false, message: 'Ralat permintaan set semula: ' + e.message }, 500);
+    }
+  })
+
+  // 6. TETAP SEMULA KATA LALUAN — token sekali guna daripada e-mel.
+  .post('/reset-password', async (c) => {
+    try {
+      const body = await c.req.json().catch(() => ({}));
+      const token = String(body?.token ?? '').trim();
+      const newPassword = String(body?.newPassword ?? '');
+
+      if (!token) {
+        return c.json(
+          { success: false, code: 'INVALID_TOKEN', message: 'Pautan set semula tidak sah.' },
+          400
+        );
+      }
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        return c.json(
+          {
+            success: false,
+            code: 'WEAK_PASSWORD',
+            message: `Kata laluan baharu mestilah sekurang-kurangnya ${MIN_PASSWORD_LENGTH} aksara.`,
+          },
+          400
+        );
+      }
+
+      const sah = await sahkanTokenSetSemula(c.env.DB, token);
+      if (!sah) {
+        return c.json(
+          {
+            success: false,
+            code: 'INVALID_TOKEN',
+            message: 'Pautan set semula tidak sah atau telah luput. Sila minta pautan baharu.',
+          },
+          400
+        );
+      }
+
+      const officer = await c.env.DB.prepare('SELECT id, emel FROM officers WHERE id = ? LIMIT 1')
+        .bind(sah.officerId)
+        .first<{ id: string; emel: string }>();
+      if (!officer) {
+        return c.json(
+          { success: false, code: 'INVALID_TOKEN', message: 'Pautan set semula tidak sah.' },
+          400
+        );
+      }
+
+      await writeCredential(c.env, officer.id, officer.emel, newPassword);
+      await setMustChangePassword(c.env.DB, officer.id, false, null);
+      await gunakanToken(c.env.DB, token);
+
+      return c.json({ success: true, message: 'Kata laluan baharu telah disimpan. Sila log masuk.' });
+    } catch (e: any) {
+      return c.json({ success: false, message: 'Ralat set semula kata laluan: ' + e.message }, 500);
     }
   });

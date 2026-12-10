@@ -247,13 +247,18 @@ if (!frontendOnly) {
   }
 
   console.log('▶ Deploy backend Hono…');
-  backendUrl =
-    findWorkersUrl(
-      run(
-        `npx wrangler deploy --config backend/wrangler.jsonc --tag ${tag} --message "${message}"`,
-        { capture: true }
-      )
-    ) || discoverBackendUrl();
+  const outputDeploy = run(
+    `npx wrangler deploy --config backend/wrangler.jsonc --tag ${tag} --message "${message}"`,
+    { capture: true }
+  );
+  const workersUrl = findWorkersUrl(outputDeploy) || discoverBackendUrl();
+
+  // URL API untuk build frontend: VITE_API_URL eksplisit → domain dalam `.env.production`
+  // (cth. https://api.inspect-able.com) → URL workers.dev.
+  backendUrl = process.env.VITE_API_URL?.trim() || readProductionApiUrl() || workersUrl;
+  if (backendUrl && workersUrl && backendUrl !== workersUrl) {
+    console.log(`  API awam: ${backendUrl} (workers.dev: ${workersUrl})`);
+  }
 }
 
 if (!backendOnly && !backendUrl) {

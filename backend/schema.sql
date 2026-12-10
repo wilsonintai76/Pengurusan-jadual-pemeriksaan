@@ -80,6 +80,19 @@ CREATE TABLE IF NOT EXISTS officers (
 CREATE INDEX IF NOT EXISTS idx_officers_dept ON officers(department_id);
 CREATE INDEX IF NOT EXISTS idx_officers_emel ON officers(emel);
 
+-- Token set semula kata laluan (hash SHA-256 sahaja; sekali guna & luput).
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  token_hash TEXT PRIMARY KEY,
+  officer_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  FOREIGN KEY (officer_id) REFERENCES officers(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_reset_token_officer ON password_reset_tokens(officer_id);
+CREATE INDEX IF NOT EXISTS idx_reset_token_luput ON password_reset_tokens(expires_at);
+
 -- --------------------------------------------------------------------
 -- 3. ENTITI LOKASI & RUANG ASET (3NF NORMALIZED)
 -- Hanya menyimpan kunci asing (FK). Tiada data bertindih penjaga/bangunan/jabatan.

@@ -40,6 +40,18 @@
     "crons": ["0 1 * * *"]
   },
 
+  // Custom domain (api.inspect-able.com) belum diaktifkan: token wrangler semasa tiada
+  // kebenaran zon/DNS. Ditambah melalui dashboard dahulu, kemudian diaktifkan di sini.
+  "workers_dev": true,
+
+  // 6. E-mel transaksional (Resend). Kunci API ialah RAHSIA —
+  //    `npx wrangler secret put RESEND_API_KEY --config backend/wrangler.jsonc`
+  //    Domain pengirim mesti disahkan di Resend (lihat README: E-mel automatik).
+  "vars": {
+    "RESEND_FROM": "Portal POLIKU <noreply@mail.inspect-able.com>",
+    "PORTAL_URL": "https://portal-aset-poliku.wilson-b6f.workers.dev"
+  },
+
   "observability": {
     "enabled": true
   }

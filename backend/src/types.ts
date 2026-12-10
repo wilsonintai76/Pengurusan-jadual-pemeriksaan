@@ -9,6 +9,12 @@ export interface Bindings {
   JWT_SECRET?: string;
   /** Bilangan iterasi PBKDF2 (string daripada vars/dev vars). */
   AUTH_ITERATIONS?: string;
+  /** Resend API key (rahsia): `wrangler secret put RESEND_API_KEY`. */
+  RESEND_API_KEY?: string;
+  /** Pengirim e-mel yang domainnya MESTI disahkan di Resend. */
+  RESEND_FROM?: string;
+  /** URL portal untuk pautan dalam e-mel (lalai: worker URL produksi). */
+  PORTAL_URL?: string;
 }
 
 export type InspectionStatus = 'Belum Mula' | 'Sedang Dijalankan' | 'Selesai' | 'Tertangguh';
