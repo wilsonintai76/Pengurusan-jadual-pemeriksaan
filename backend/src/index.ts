@@ -20,11 +20,19 @@ import { calendarRoute } from './routes/calendar';
 import { requireAuth, getAuthUser, type AppEnv } from './middleware/auth';
 import { scanTenureNotices } from './lib/notices';
 import { mustChangePassword } from './lib/credentials';
+import { kuotaD1Middleware } from './lib/ralatD1';
 
 const app = new Hono<AppEnv>();
 
 // Global Middleware
 app.use('*', logger());
+
+/**
+ * Kuota D1 (had percuma) muncul sebagai 500 dengan teks SQLite mentah dan membuatkan
+ * pentadbir menyangka data rosak. Tukar kepada 503 + mesej yang boleh difahami, di satu
+ * tempat, untuk SEMUA laluan.
+ */
+app.use('/api/*', kuotaD1Middleware);
 
 // Respons API membawa data pegawai/sesi: jangan benarkan pelayar atau proksi menyimpannya.
 app.use('/api/*', async (c, next) => {

@@ -569,10 +569,79 @@ CREATE INDEX IF NOT EXISTS idx_group_target_group ON group_targets(group_id);
 -- 10. PANDANGAN BERGABUNG 3NF (DENORMALIZED SQL VIEWS FOR PERFORMANCE)
 -- Memudahkan pertanyaan API tanpa perlu menulis JOIN yang berulang
 -- Views are recreated on every migration so their columns stay in sync.
+--
+-- PENTING (kuota D1): `v_locations_full` sebelum ini menggunakan ~12 subkueri
+-- berkorelasi bagi SETIAP baris lokasi (setiap satu men-scan role_assignments /
+-- location_custodians / officers / assets). Dengan 81 ruang, satu panggilan
+-- `GET /api/locations` membaca puluhan ribu baris. Versi ini mengagregat setiap
+-- jadual SEKALI melalui CTE + `ROW_NUMBER()`, kemudian join — bilangan baris
+-- dibaca hampir linear dengan saiz jadual, bukan darab bilangan ruang.
 -- --------------------------------------------------------------------
 DROP VIEW IF EXISTS v_locations_full;
 CREATE VIEW v_locations_full AS
-SELECT 
+WITH
+  -- Lantikan PENYELIA_LOKASI aktif terkini bagi setiap ruang (mengatasi penjaga ruang).
+  lantikan_aktif AS (
+    SELECT ra.scope_id AS location_id,
+           ra.officer_id,
+           ROW_NUMBER() OVER (
+             PARTITION BY ra.scope_id ORDER BY ra.valid_from DESC, ra.id DESC
+           ) AS ranking
+      FROM role_assignments ra
+     WHERE ra.scope_type = 'LOCATION'
+       AND ra.role_id = 'PENYELIA_LOKASI'
+       AND ra.status = 'AKTIF'
+       AND ra.valid_from <= date('now')
+       AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
+  ),
+  penjaga_ruang AS (
+    SELECT location_id, MIN(officer_id) AS officer_id
+      FROM location_custodians
+     GROUP BY location_id
+  ),
+  penjaga_berkesan AS (
+    SELECT l.id AS location_id,
+           COALESCE(la.officer_id, pr.officer_id) AS officer_id,
+           -- Penjaga daripada lantikan: jawatan = peranan lantikan itu sendiri
+           -- (bukan peranan lain pegawai yang lebih baharu).
+           CASE WHEN la.officer_id IS NOT NULL THEN 1 ELSE 0 END AS dari_lantikan
+      FROM locations l
+      LEFT JOIN lantikan_aktif la ON la.location_id = l.id AND la.ranking = 1
+      LEFT JOIN penjaga_ruang pr ON pr.location_id = l.id
+  ),
+  jawatan_terkini AS (
+    SELECT officer_id,
+           role_id,
+           ROW_NUMBER() OVER (
+             PARTITION BY officer_id ORDER BY valid_from DESC, role_id ASC
+           ) AS ranking
+      FROM role_assignments
+     WHERE status = 'AKTIF'
+       AND valid_from <= date('now')
+       AND (valid_to IS NULL OR valid_to >= date('now'))
+  ),
+  aset_kira AS (
+    SELECT location_id, COUNT(*) AS bilangan FROM assets GROUP BY location_id
+  ),
+  jadual_terakhir AS (
+    SELECT location_id,
+           id,
+           ROW_NUMBER() OVER (
+             PARTITION BY location_id ORDER BY tarikh_mula DESC, id DESC
+           ) AS ranking
+      FROM inspection_schedules
+  ),
+  kewpa7_terakhir AS (
+    SELECT location_id,
+           id,
+           created_at,
+           ROW_NUMBER() OVER (
+             PARTITION BY location_id ORDER BY created_at DESC, id DESC
+           ) AS ranking
+      FROM kewpa7_documents
+     WHERE location_id IS NOT NULL
+  )
+SELECT
   l.id,
   l.kod_ruang AS kodRuang,
   l.nama,
@@ -583,62 +652,32 @@ SELECT
   l.aras,
   l.kumpulan_aras AS kumpulanAras,
   l.kumpulan_nama AS kumpulanNama,
-  s.nama AS statusPemeriksaan,
+  st.nama AS statusPemeriksaan,
   l.tarikh_terakhir_diperiksa AS tarikhTerakhirDiperiksa,
-  (SELECT COUNT(*) FROM assets a WHERE a.location_id = l.id) AS anggaranAset,
-  -- Pegawai penjaga disegerakkan dengan Direktori Pegawai: lantikan aktif PENYELIA_LOKASI
-  -- (skop LOCATION) mengatasi rekod penjaga; jika tiada, guna location_custodians.
+  COALESCE(ak.bilangan, 0) AS anggaranAset,
+  COALESCE(o.nama, 'Belum Dilantik') AS penjaga,
   COALESCE(
-    (SELECT o.nama FROM role_assignments ra
-       JOIN officers o ON o.id = ra.officer_id
-      WHERE ra.scope_type = 'LOCATION' AND ra.scope_id = l.id
-        AND ra.role_id = 'PENYELIA_LOKASI' AND ra.status = 'AKTIF'
-        AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
-      ORDER BY ra.valid_from DESC LIMIT 1),
-    (SELECT o.nama FROM location_custodians lc JOIN officers o ON lc.officer_id = o.id WHERE lc.location_id = l.id LIMIT 1),
-    'Belum Dilantik'
-  ) AS penjaga,
-  COALESCE(
-    (SELECT r.nama FROM role_assignments ra
-       JOIN roles r ON r.id = ra.role_id
-      WHERE ra.scope_type = 'LOCATION' AND ra.scope_id = l.id
-        AND ra.role_id = 'PENYELIA_LOKASI' AND ra.status = 'AKTIF'
-        AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
-      ORDER BY ra.valid_from DESC LIMIT 1),
-    (SELECT r.nama FROM location_custodians lc
-       JOIN role_assignments ra ON ra.officer_id = lc.officer_id AND ra.status = 'AKTIF'
-       JOIN roles r ON r.id = ra.role_id
-      WHERE lc.location_id = l.id LIMIT 1),
+    CASE WHEN pb.dari_lantikan = 1 THEN rl.nama ELSE rp.nama END,
     ''
   ) AS penjagaJawatan,
-  COALESCE(
-    (SELECT o.emel FROM role_assignments ra
-       JOIN officers o ON o.id = ra.officer_id
-      WHERE ra.scope_type = 'LOCATION' AND ra.scope_id = l.id
-        AND ra.role_id = 'PENYELIA_LOKASI' AND ra.status = 'AKTIF'
-        AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
-      ORDER BY ra.valid_from DESC LIMIT 1),
-    (SELECT o.emel FROM location_custodians lc JOIN officers o ON lc.officer_id = o.id WHERE lc.location_id = l.id LIMIT 1),
-    ''
-  ) AS penjagaEmel,
-  COALESCE(
-    (SELECT o.telefon FROM role_assignments ra
-       JOIN officers o ON o.id = ra.officer_id
-      WHERE ra.scope_type = 'LOCATION' AND ra.scope_id = l.id
-        AND ra.role_id = 'PENYELIA_LOKASI' AND ra.status = 'AKTIF'
-        AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
-      ORDER BY ra.valid_from DESC LIMIT 1),
-    (SELECT o.telefon FROM location_custodians lc JOIN officers o ON lc.officer_id = o.id WHERE lc.location_id = l.id LIMIT 1),
-    ''
-  ) AS penjagaTel,
-  (SELECT s.id FROM inspection_schedules s WHERE s.location_id = l.id ORDER BY s.tarikh_mula DESC LIMIT 1) AS jadualId,
-  (SELECT k.id FROM kewpa7_documents k WHERE k.location_id = l.id ORDER BY k.created_at DESC LIMIT 1) AS kewpa7TerkiniId,
-  (SELECT k.created_at FROM kewpa7_documents k WHERE k.location_id = l.id ORDER BY k.created_at DESC LIMIT 1) AS tarikhKemaskiniKewpa7
+  COALESCE(o.emel, '') AS penjagaEmel,
+  COALESCE(o.telefon, '') AS penjagaTel,
+  jt.id AS jadualId,
+  k7.id AS kewpa7TerkiniId,
+  k7.created_at AS tarikhKemaskiniKewpa7
 FROM locations l
 JOIN departments d ON l.department_id = d.id
 JOIN buildings b ON l.building_id = b.id
 JOIN room_categories rc ON l.category_id = rc.id
-JOIN inspection_statuses s ON l.status_id = s.id;
+JOIN inspection_statuses st ON l.status_id = st.id
+LEFT JOIN penjaga_berkesan pb ON pb.location_id = l.id
+LEFT JOIN officers o ON o.id = pb.officer_id
+LEFT JOIN jawatan_terkini jp ON jp.officer_id = pb.officer_id AND jp.ranking = 1
+LEFT JOIN roles rp ON rp.id = jp.role_id
+LEFT JOIN roles rl ON rl.id = 'PENYELIA_LOKASI'
+LEFT JOIN aset_kira ak ON ak.location_id = l.id
+LEFT JOIN jadual_terakhir jt ON jt.location_id = l.id AND jt.ranking = 1
+LEFT JOIN kewpa7_terakhir k7 ON k7.location_id = l.id AND k7.ranking = 1;
 
 DROP VIEW IF EXISTS v_schedules_full;
 CREATE VIEW v_schedules_full AS

@@ -6,7 +6,7 @@ import {
   generateUniqueUsername,
   issueCredentials,
 } from '../lib/credentials';
-import { assignDefaultRoleForOfficer, hasActiveRole, primaryRoleSql, resolveDisplayRole, resolveRoleId, roleDefinition } from '../lib/roles';
+import { assignDefaultRoleForOfficer, hasActiveRole, resolveDisplayRole, resolveRoleId, roleDefinition } from '../lib/roles';
 import { getAuthUser, requireAuth, requireRole, type AppEnv } from '../middleware/auth';
 import { canManageDepartment, loadManageScope } from '../lib/permissions';
 import { resolveAccess } from '../lib/access';
@@ -40,7 +40,10 @@ const OFFICER_SELECT = `
     o.telefon,
     o.sambungan,
     o.department_id AS dept,
-    COALESCE(${primaryRoleSql('o.id')}, '') AS role,
+    -- Peranan TIDAK lagi dikira di sini: loadActiveRoles mengambil semua lantikan aktif
+    -- dalam SATU pertanyaan dan resolveDisplayRole menerbitkan label. Subkueri berkorelasi
+    -- per pegawai hanya menggandakan bacaan D1 (kuota harian percuma 5 juta baris).
+    '' AS role,
     o.status
   FROM officers o
 `;
