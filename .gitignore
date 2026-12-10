@@ -18,3 +18,7 @@ backend/.wrangler-dryrun/
 # hasil pengekstrakan pukal KEW.PA-7 (mengandungi nama pegawai sebenar)
 kewpa7-hasil-*/
 
+# kunci fail Office (~$...) & data bahasa tesseract yang terlepas ke akar projek
+~$*
+*.traineddata
+

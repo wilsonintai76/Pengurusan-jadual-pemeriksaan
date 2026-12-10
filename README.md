@@ -92,6 +92,63 @@ npm run kewpa7:extract -- --in sample --fail-on-kuarantin
 Output: satu JSON per PDF (struktur folder dikekalkan), `laporan.json` (ringkasan) dan
 `laporan.csv` (satu baris per lokasi, sedia dibuka dalam Excel).
 
+Setiap JSON juga menyimpan `sha256`, `parserVersion` dan `diekstrakPada` supaya hasil boleh
+diulang dan dibandingkan (idempotensi). Folder hasil (`kewpa7-hasil-*/`) diabaikan oleh git
+kerana ia mengandungi nama pegawai sebenar.
+
+#### PDF imbasan (tiada lapisan teks) — OCR tempatan
+
+PDF yang diimbas tidak mengandungi teks, jadi pengekstrakan berhenti pada `TIADA_LAPISAN_TEKS`.
+Tambah `--ocr` untuk membaca imej **pada mesin pemanggil** (tiada dokumen dihantar ke pihak ketiga):
+
+```bash
+npm run kewpa7:extract -- --in "D:\borang-imbasan" --ocr
+npm run kewpa7:extract -- --in "D:\borang-imbasan" --ocr --ocr-dpi 300 --ocr-maks-halaman 10
+```
+
+Laluan OCR: PDF → imej (pdfium, `pdf-to-img`) → teks (tesseract.js) → **penghurai yang sama**.
+Data bahasa Melayu + Inggeris dibaca daripada `node_modules` (`@tesseract.js-data/msa|eng`)
+melalui cache `node_modules/.cache/kewpa7-ocr`, jadi ia berjalan **tanpa internet**.
+
+Hasil OCR **tidak pernah** `yakin`: isu `TEKS_OCR` ditambah kerana OCR boleh menyalahtafsir
+aksara (cth. nombor bil `3.` dibaca `~~`). Ini disengajakan — teks OCR mesti disemak manusia.
+
+#### Import hasil ke D1 — `npm run kewpa7:import`
+
+```bash
+# semak dahulu (tiada perubahan pada D1)
+npm run kewpa7:import -- --in hasil-kewpa7
+
+# import dokumen berstatus yakin & semak sahaja
+npm run kewpa7:import -- --in hasil-kewpa7 --apply --only yakin,semak
+```
+
+Yang didaftarkan ialah **dokumen** dalam `kewpa7_documents` (bukan menulis semula lokasi/aset):
+pentadbir kemudian memadankan dokumen dengan ruang melalui UI sedia ada.
+
+| Perkara | Perlakuan |
+| --- | --- |
+| Id baris | `K7-CLI-<sha256 12 aksara>-<indeks lokasi>` — import dua kali mengemas kini baris yang sama |
+| Satu PDF, banyak lokasi | satu baris setiap lokasi |
+| Ruang yang sudah wujud | `location_id` dipautkan automatik melalui padanan `kod_ruang` |
+| `r2_file_key` | `cli/<sha256>_<nama fail>` — dokumen import tiada dalam R2 |
+| Status & isu | disimpan dalam `status` dan `issues_json` untuk penapisan/laporan SQL |
+
+Pilihan lain: `--local` (D1 tempatan), `--persist-to <dir>` (folder keadaan D1 untuk CI),
+`--keep` (kekalkan fail SQL), `--emit-sql` (cetak SQL ke stdout).
+
+#### Kolum audit `kewpa7_documents`
+
+Migrasi [`backend/migrations/2026-12-10-kewpa7-audit.sql`](backend/migrations/2026-12-10-kewpa7-audit.sql)
+menambah `file_sha256`, `parser_version`, `status`, `issues_json`, `sumber_teks` dan `imported_at`.
+Muatan melalui portal mengisi kolum ini terus (dengan `file_sha256` dikira dalam Worker), jadi
+hasil lama boleh dibandingkan dengan penghurai baharu:
+
+```sql
+SELECT status, parser_version, COUNT(*) AS n
+  FROM kewpa7_documents GROUP BY status, parser_version ORDER BY n DESC;
+```
+
 Setiap lokasi diberi status:
 
 | Status | Maksud | Contoh pencetus |
@@ -100,10 +157,7 @@ Setiap lokasi diberi status:
 | `semak` | boleh dipakai tetapi perlu pandangan manusia | tarikh/keterangan hilang, tarikh masa depan, No. Siri berulang, penyelia belum dilantik, kod lokasi ditulis semula |
 | `kuarantin` | jangan simpan tanpa pembetulan | kod lokasi tiada/tidak sah, tiada baris aset, PDF tiada lapisan teks |
 
-Setiap JSON juga menyimpan `sha256`, `parserVersion` dan `diekstrakPada` supaya hasil boleh
-diulang dan dibandingkan (idempotensi). PDF imbasan dikuarantin dengan kod `TIADA_LAPISAN_TEKS` —
-jalankan OCR (cth. PaddleOCR/Tesseract) dahulu, kemudian jalankan semula CLI. Folder hasil
-(`kewpa7-hasil-*/`) diabaikan oleh git kerana ia mengandungi nama pegawai sebenar.
+Folder hasil (`kewpa7-hasil-*/`) diabaikan oleh git kerana ia mengandungi nama pegawai sebenar.
 
 ### Borang & jadual lokasi (`Direktori Lokasi`)
 

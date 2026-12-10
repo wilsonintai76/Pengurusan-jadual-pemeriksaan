@@ -152,4 +152,14 @@ describe('semakKewpa7 — semakan medan', () => {
 
     expect(hasil.status).toBe('semak');
   });
+
+  it('tidak pernah yakin apabila teks datang daripada OCR', () => {
+    const hasil = semakKewpa7(borang(), {
+      hariIni,
+      sumberTeks: 'OCR tempatan (tesseract.js)',
+    });
+
+    expect(hasil.status).toBe('semak');
+    expect(kodIsu(hasil)).toEqual(['TEKS_OCR']);
+  });
 });

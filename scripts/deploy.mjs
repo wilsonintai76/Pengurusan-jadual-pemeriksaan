@@ -204,6 +204,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Jejak audit pengekstrakan KEW.PA-7 (hash, versi penghurai, status semakan).
+    const kewpa7Columns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(kewpa7_documents)"',
+      { capture: true }
+    );
+    if (!/"name"\s*:\s*"file_sha256"/.test(kewpa7Columns)) {
+      console.log('\u25b8 Migrasi: jejak audit KEW.PA-7 (sha256, parser, status)\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-10-kewpa7-audit.sql'
+      );
+    }
+
     console.log('▶ Migrasi skema D1 (remote)…');
     run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql'

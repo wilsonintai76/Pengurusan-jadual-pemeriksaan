@@ -250,9 +250,19 @@ CREATE TABLE IF NOT EXISTS kewpa7_documents (
   mime_type TEXT DEFAULT 'application/pdf',
   extracted_json TEXT,
   ai_model_used TEXT DEFAULT '@cf/meta/llama-3.1-8b-instruct',
+  -- Jejak audit pengekstrakan (lihat migrations/2026-12-10-kewpa7-audit.sql).
+  file_sha256 TEXT,
+  parser_version TEXT,
+  status TEXT DEFAULT 'yakin',
+  issues_json TEXT,
+  sumber_teks TEXT,
+  imported_at TEXT,
   created_at TEXT DEFAULT (datetime('now')),
   FOREIGN KEY (location_id) REFERENCES locations(id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_kewpa7_sha ON kewpa7_documents(file_sha256);
+CREATE INDEX IF NOT EXISTS idx_kewpa7_status ON kewpa7_documents(status);
 
 -- --------------------------------------------------------------------
 -- 8b. KREDENSIAL PEGAWAI (AUTH - PBKDF2-SHA256, TIADA KATA LALUAN MENTAH)

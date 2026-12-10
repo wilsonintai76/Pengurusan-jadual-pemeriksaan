@@ -4,15 +4,21 @@
  *
  * Menggunakan penghurai yang SAMA dengan Worker (`backend/src/lib/kewpa7Text.ts`) supaya
  * keputusan CLI dan portal tidak pernah berbeza. Tiada panggilan AI: input ialah lapisan
- * teks PDF melalui pdf.js (`unpdf`). PDF imbasan ditandakan `kuarantin` (perlu OCR).
+ * teks PDF melalui pdf.js (`unpdf`). PDF imbasan dikuarantin, atau diproses dengan OCR
+ * tempatan apabila `--ocr` diberi.
  *
  * Penggunaan:
  *   node scripts/kewpa7-extract.mjs --in sample/ --out hasil-kewpa7
  *   node scripts/kewpa7-extract.mjs --in "borang/a.pdf" --in "borang/b.pdf"
+ *   node scripts/kewpa7-extract.mjs --in "borang-imbasan/" --ocr
  *
  * Pilihan:
  *   --in <laluan>          Fail PDF atau folder (boleh berulang). Wajib.
  *   --out <folder>         Folder output (lalai: kewpa7-hasil-<tarikh>).
+ *   --ocr                  OCR tempatan (tesseract.js) untuk PDF tiada lapisan teks.
+ *   --ocr-bahasa <b>       Bahasa tesseract (lalai `msa+eng`).
+ *   --ocr-dpi <n>          Resolusi raster (lalai 200).
+ *   --ocr-maks-halaman <n> Had halaman setiap PDF (lalai 25).
  *   --fail-on-kuarantin    Keluar dengan kod 2 jika ada rekod dikuarantin (untuk CI).
  *   --quiet                Hanya cetak ringkasan akhir.
  *   --help                 Papar bantuan.
@@ -25,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 
 import { KEWPA7_PARSER_VERSION, parseKewpa7Multi, parseKewpa7Text } from '../backend/src/lib/kewpa7Text.ts';
 import { semakKewpa7 } from '../backend/src/lib/kewpa7Semakan.ts';
+import { ocrPdf, ocrTersedia, OCR_LALAI } from '../backend/src/lib/kewpa7Ocr.ts';
 
 const AKAR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** PDF di bawah saiz ini hampir pasti tiada lapisan teks yang berguna. */
@@ -34,17 +41,30 @@ function bantuan() {
   console.log(`Pengekstrakan pukal KEW.PA-7 (parser v${KEWPA7_PARSER_VERSION})
 
 Penggunaan:
-  node scripts/kewpa7-extract.mjs --in <fail|folder> [--in ...] [--out <folder>]
+  node scripts/kewpa7-extract.mjs --in <fail|folder> [--in ...] [--out <folder>] [--ocr]
 
 Pilihan:
   --out <folder>        Folder output (lalai: kewpa7-hasil-YYYYMMDD-HHMM)
+  --ocr                 OCR tempatan (tesseract.js) untuk PDF tiada lapisan teks
+  --ocr-bahasa <b>      Bahasa tesseract (lalai ${OCR_LALAI.bahasa})
+  --ocr-dpi <n>         Resolusi raster (lalai ${OCR_LALAI.dpi})
+  --ocr-maks-halaman <n>  Had halaman setiap PDF (lalai ${OCR_LALAI.maksHalaman})
   --fail-on-kuarantin   Kod keluar 2 jika ada rekod dikuarantin (sesuai untuk CI)
   --quiet               Hanya cetak ringkasan akhir
   --help                Papar bantuan ini`);
 }
 
 function huraiArgumen(argv) {
-  const opsyen = { masuk: [], keluar: '', failOnKuarantin: false, senyap: false };
+  const opsyen = {
+    masuk: [],
+    keluar: '',
+    failOnKuarantin: false,
+    senyap: false,
+    ocr: false,
+    ocrBahasa: OCR_LALAI.bahasa,
+    ocrDpi: OCR_LALAI.dpi,
+    ocrMaksHalaman: OCR_LALAI.maksHalaman,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
@@ -58,6 +78,17 @@ function huraiArgumen(argv) {
     } else if (arg === '--out') {
       opsyen.keluar = argv[i + 1] ?? '';
       if (!opsyen.keluar) throw new Error('--out memerlukan laluan folder.');
+      i += 1;
+    } else if (arg === '--ocr') {
+      opsyen.ocr = true;
+    } else if (arg === '--ocr-bahasa') {
+      opsyen.ocrBahasa = argv[i + 1] ?? opsyen.ocrBahasa;
+      i += 1;
+    } else if (arg === '--ocr-dpi') {
+      opsyen.ocrDpi = Number(argv[i + 1]) || opsyen.ocrDpi;
+      i += 1;
+    } else if (arg === '--ocr-maks-halaman') {
+      opsyen.ocrMaksHalaman = Number(argv[i + 1]) || opsyen.ocrMaksHalaman;
       i += 1;
     } else if (arg === '--fail-on-kuarantin') {
       opsyen.failOnKuarantin = true;
@@ -125,13 +156,45 @@ function statusFail(statusLokasi) {
   return 'yakin';
 }
 
-async function prosesFail(fail, akarInput, folderKeluar, digunakan, senyap) {
+async function prosesFail(fail, akarInput, folderKeluar, digunakan, opsyen) {
+  const { senyap } = opsyen;
   const buffer = readFileSync(fail);
   const sha256 = createHash('sha256').update(buffer).digest('hex');
   const nama = relative(AKAR, fail) || fail;
 
-  const halaman = await teksHalaman(buffer);
-  const teks = halaman.join('\n').trim();
+  let halaman = await teksHalaman(buffer);
+  let teks = halaman.join('\n').trim();
+  let sumberTeks = 'pdf.js (tempatan)';
+  let ocr = null;
+
+  // PDF imbasan: tiada lapisan teks. OCR tempatan (jika dibenarkan) mengisi semula halaman.
+  if (teks.length < MIN_TEKS && opsyen.ocr) {
+    try {
+      const hasilOcr = await ocrPdf(new Uint8Array(buffer), {
+        bahasa: opsyen.ocrBahasa,
+        dpi: opsyen.ocrDpi,
+        maksHalaman: opsyen.ocrMaksHalaman,
+      });
+      const teksOcr = hasilOcr.halaman.join('\n').trim();
+      if (teksOcr.length >= MIN_TEKS) {
+        halaman = hasilOcr.halaman;
+        teks = teksOcr;
+        sumberTeks = 'OCR tempatan (tesseract.js)';
+        ocr = {
+          bahasa: hasilOcr.bahasa,
+          dpi: hasilOcr.dpi,
+          halaman: hasilOcr.halamanDiproses,
+          dipotong: hasilOcr.dipotong,
+          tempohMs: hasilOcr.tempohMs,
+        };
+      } else {
+        ocr = { bahasa: hasilOcr.bahasa, dpi: hasilOcr.dpi, halaman: hasilOcr.halamanDiproses, kosong: true };
+      }
+    } catch (ralat) {
+      ocr = { ralat: ralat?.message ?? String(ralat) };
+    }
+  }
+
   const asas = {
     fail: nama,
     sha256,
@@ -139,27 +202,27 @@ async function prosesFail(fail, akarInput, folderKeluar, digunakan, senyap) {
     halaman: halaman.length,
     parserVersion: KEWPA7_PARSER_VERSION,
     diekstrakPada: new Date().toISOString(),
+    ...(ocr ? { ocr } : {}),
   };
 
   if (teks.length < MIN_TEKS) {
+    const mesej = ocr?.ralat
+      ? `PDF tiada lapisan teks dan OCR gagal: ${ocr.ralat}`
+      : ocr
+        ? 'PDF tiada lapisan teks dan OCR tidak menghasilkan teks yang boleh dibaca (cuba --ocr-dpi lebih tinggi).'
+        : 'PDF tiada lapisan teks (imbasan/gambar) — jalankan semula dengan --ocr, atau OCR dokumen terlebih dahulu.';
+
     const keputusan = {
       ...asas,
-      sumberTeks: 'tiada',
+      sumberTeks: ocr ? 'OCR tempatan (tesseract.js)' : 'tiada',
       status: 'kuarantin',
       lokasi: [],
-      isuFail: [
-        {
-          kod: 'TIADA_LAPISAN_TEKS',
-          tahap: 'kuarantin',
-          medan: 'fail',
-          mesej: 'PDF tiada lapisan teks (imbasan/gambar) — perlu OCR sebelum pengekstrakan.',
-        },
-      ],
+      isuFail: [{ kod: 'TIADA_LAPISAN_TEKS', tahap: 'kuarantin', medan: 'fail', mesej }],
     };
     const laluan = namaOutput(fail, akarInput, folderKeluar, digunakan);
     mkdirSync(dirname(laluan), { recursive: true });
     writeFileSync(laluan, `${JSON.stringify(keputusan, null, 2)}\n`, 'utf8');
-    if (!senyap) console.log(`  ⛔ ${nama} — tiada lapisan teks (kuarantin)`);
+    if (!senyap) console.log(`  ⛔ ${nama} — ${mesej}`);
     return keputusan;
   }
 
@@ -170,7 +233,7 @@ async function prosesFail(fail, akarInput, folderKeluar, digunakan, senyap) {
   const senarai = lokasi.length ? lokasi : [parseKewpa7Text(teks)].filter(Boolean);
 
   const hasilLokasi = senarai.map((satu, indeks) => {
-    const semakan = semakKewpa7(satu);
+    const semakan = semakKewpa7(satu, { sumberTeks });
     return {
       indeks: indeks + 1,
       kodLokasi: satu.kodLokasi,
@@ -192,7 +255,7 @@ async function prosesFail(fail, akarInput, folderKeluar, digunakan, senyap) {
 
   const keputusan = {
     ...asas,
-    sumberTeks: 'pdf.js (tempatan)',
+    sumberTeks,
     status,
     lokasi: hasilLokasi,
     isuFail:
@@ -215,8 +278,9 @@ async function prosesFail(fail, akarInput, folderKeluar, digunakan, senyap) {
   if (!senyap) {
     const lencana = { yakin: '✅', semak: '⚠️ ', kuarantin: '⛔' }[status] ?? '•';
     const jumlahAset = hasilLokasi.reduce((jumlah, satu) => jumlah + satu.jumlahAset, 0);
+    const notaOcr = ocr ? `, OCR ${ocr.halaman} hlm` : '';
     console.log(
-      `  ${lencana} ${nama} — ${hasilLokasi.length} lokasi, ${jumlahAset} aset (${status})`
+      `  ${lencana} ${nama} — ${hasilLokasi.length} lokasi, ${jumlahAset} aset (${status}${notaOcr})`
     );
   }
 
@@ -230,6 +294,7 @@ function barisCsv(keputusan) {
     baris.push([
       keputusan.fail,
       keputusan.sha256.slice(0, 12),
+      keputusan.sumberTeks,
       keputusan.halaman,
       lokasi.kodLokasi,
       lokasi.jenisLokasi,
@@ -247,6 +312,7 @@ function barisCsv(keputusan) {
     baris.push([
       keputusan.fail,
       keputusan.sha256.slice(0, 12),
+      keputusan.sumberTeks,
       keputusan.halaman,
       '',
       '',
@@ -284,21 +350,34 @@ async function main() {
 
   console.log(`Pengekstrakan KEW.PA-7 — parser v${KEWPA7_PARSER_VERSION}`);
   console.log(`Fail     : ${failSemua.length} PDF`);
-  console.log(`Output   : ${folderKeluar}\n`);
+  console.log(`Output   : ${folderKeluar}`);
+  if (opsyen.ocr) {
+    const { ada, hilang } = await ocrTersedia();
+    if (!ada) {
+      console.error(`\n--ocr memerlukan pakej: ${hilang.join(', ')} (npm install).`);
+      process.exit(1);
+    }
+    console.log(
+      `OCR      : ${opsyen.ocrBahasa} @ ${opsyen.ocrDpi} dpi, maks ${opsyen.ocrMaksHalaman} halaman`
+    );
+  }
+  console.log('');
 
   const digunakan = new Set();
   const semua = [];
   for (const fail of failSemua) {
-    semua.push(await prosesFail(fail, akarFolder, folderKeluar, digunakan, opsyen.senyap));
+    semua.push(await prosesFail(fail, akarFolder, folderKeluar, digunakan, opsyen));
   }
 
   const kiraStatus = { yakin: 0, semak: 0, kuarantin: 0 };
   const kiraLokasi = { yakin: 0, semak: 0, kuarantin: 0 };
   let jumlahAset = 0;
   let jumlahIsu = 0;
+  let jumlahOcr = 0;
 
   for (const keputusan of semua) {
     kiraStatus[keputusan.status] += 1;
+    if (keputusan.ocr && !keputusan.ocr.ralat && !keputusan.ocr.kosong) jumlahOcr += 1;
     for (const lokasi of keputusan.lokasi ?? []) {
       kiraLokasi[lokasi.status] += 1;
       jumlahAset += lokasi.jumlahAset ?? 0;
@@ -314,6 +393,7 @@ async function main() {
     jumlahLokasi: Object.values(kiraLokasi).reduce((a, b) => a + b, 0),
     jumlahAset,
     jumlahIsu,
+    jumlahOcr,
     statusFail: kiraStatus,
     statusLokasi: kiraLokasi,
     fail: semua.map((keputusan) => ({
@@ -332,6 +412,7 @@ async function main() {
   const tajuk = [
     'fail',
     'sha256',
+    'sumberTeks',
     'halaman',
     'kodLokasi',
     'jenisLokasi',
@@ -354,6 +435,7 @@ async function main() {
   console.log(`  Lokasi  : ${ringkasan.jumlahLokasi} (yakin ${kiraLokasi.yakin}, semak ${kiraLokasi.semak}, kuarantin ${kiraLokasi.kuarantin})`);
   console.log(`  Aset    : ${jumlahAset}`);
   console.log(`  Isu     : ${jumlahIsu}`);
+  if (jumlahOcr) console.log(`  OCR     : ${jumlahOcr} PDF diproses dengan OCR tempatan`);
   console.log(`  Laporan : ${join(folderKeluar, 'laporan.json')}`);
   console.log(`            ${join(folderKeluar, 'laporan.csv')}`);
 

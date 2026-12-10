@@ -63,13 +63,24 @@ function tarikhMasaDepan(nilai: string, hariIni: Date): boolean {
  */
 export function semakKewpa7(
   hasil: Kewpa7Extracted,
-  opsyen: { hariIni?: Date } = {}
+  opsyen: { hariIni?: Date; sumberTeks?: string } = {}
 ): HasilSemakan {
   const hariIni = opsyen.hariIni ?? new Date();
   const isu: IsuKewpa7[] = [];
   const tambah = (kod: string, tahap: TahapIsu, medan: string, mesej: string) => {
     isu.push({ kod, tahap, medan, mesej });
   };
+
+  // Teks OCR tidak setepat lapisan teks PDF (cth. `3.` boleh dibaca `~~`), jadi hasil OCR
+  // tidak pernah `yakin` — sentiasa ada sekurang-kurangnya satu isu untuk disemak manusia.
+  if (opsyen.sumberTeks && /ocr/i.test(opsyen.sumberTeks)) {
+    tambah(
+      'TEKS_OCR',
+      'semak',
+      'fail',
+      'Teks dibaca melalui OCR — semak semula no. siri, keterangan aset dan tarikh.'
+    );
+  }
 
   const kodMentah = String(hasil.kodLokasi ?? '').trim();
   const kodBersih = normalisasiKodLokasi(kodMentah);

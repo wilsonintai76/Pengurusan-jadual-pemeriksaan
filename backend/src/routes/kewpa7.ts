@@ -23,6 +23,12 @@ function parseStructuredJson(raw: unknown): any | null {
   }
 }
 
+/** Hash SHA-256 (hex) bagi kandungan fail — kunci idempotensi dokumen KEW.PA-7. */
+async function sha256Hex(data: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)].map((bait) => bait.toString(16).padStart(2, '0')).join('');
+}
+
 export const kewpa7Route = new Hono<{ Bindings: Bindings }>()
 
   // 1. EXTRACT KEW.PA-7 USING WORKERS AI & SAVE TO R2 + D1
@@ -160,29 +166,48 @@ ${extractedText.slice(0, 12000)}
 
       // Step C: Record in Cloudflare D1
       if (c.env.DB) {
+        // Hash kandungan fail: kunci idempotensi & bukti dokumen yang sama tidak didaftar dua kali.
+        const fileSha256 = await sha256Hex(arrayBuffer);
+        const extractedJson = JSON.stringify({
+          ...extractedData,
+          _meta: {
+            parserVersion: KEWPA7_PARSER_VERSION,
+            status: semakan.status,
+            isu: semakan.isu,
+          },
+          _textSample: extractedText.slice(0, 3000),
+        });
+
         try {
           await c.env.DB.prepare(`
-            INSERT INTO kewpa7_documents (id, r2_file_key, file_name, file_size, extracted_json, ai_model_used)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO kewpa7_documents
+              (id, r2_file_key, file_name, file_size, extracted_json, ai_model_used,
+               file_sha256, parser_version, status, issues_json, sumber_teks)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).bind(
             `K7-${Date.now()}`,
             r2Key,
             file.name,
             file.size,
-            JSON.stringify({
-              ...extractedData,
-              // Jejak audit tanpa perubahan skema: versi penghurai, status & isu semakan.
-              _meta: {
-                parserVersion: KEWPA7_PARSER_VERSION,
-                status: semakan.status,
-                isu: semakan.isu,
-              },
-              _textSample: extractedText.slice(0, 3000),
-            }),
-            aiModelUsed
+            extractedJson,
+            aiModelUsed,
+            fileSha256,
+            KEWPA7_PARSER_VERSION,
+            semakan.status,
+            JSON.stringify(semakan.isu),
+            textSource || 'tiada'
           ).run();
         } catch (dbErr) {
-          console.warn('Could not record into D1:', dbErr);
+          // Pangkalan data yang belum dimigrasi tidak boleh menggagalkan pengekstrakan.
+          console.warn('Could not record into D1 (skema lama?):', dbErr);
+          try {
+            await c.env.DB.prepare(`
+              INSERT INTO kewpa7_documents (id, r2_file_key, file_name, file_size, extracted_json, ai_model_used)
+              VALUES (?, ?, ?, ?, ?, ?)
+            `).bind(`K7-${Date.now()}`, r2Key, file.name, file.size, extractedJson, aiModelUsed).run();
+          } catch (fallbackErr) {
+            console.warn('Could not record into D1:', fallbackErr);
+          }
         }
       }
 
