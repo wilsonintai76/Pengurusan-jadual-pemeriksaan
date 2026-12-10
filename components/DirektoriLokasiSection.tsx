@@ -13,6 +13,8 @@ import { authHeaders } from '@/lib/authClient';
 import DirektoriLokasiMapView from './DirektoriLokasiMapView';
 import DirektoriBangunanMapView from './DirektoriBangunanMapView';
 
+const FILTER_LUAR_BANGUNAN = '__KAW__';
+
 interface DirektoriLokasiSectionProps {
   locations: LocationInfo[];
   currentUser: UserSession | null;
@@ -386,22 +388,33 @@ export default function DirektoriLokasiSection({
         loc.bangunan.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchDept = selectedDept ? loc.jabatan === selectedDept : true;
-      const matchBangunan = selectedBangunan ? loc.bangunan === selectedBangunan : true;
+      const matchBangunan = selectedBangunan
+        ? selectedBangunan === FILTER_LUAR_BANGUNAN
+          ? jenisKodLokasi(loc.kodRuang) === 'KAW'
+          : loc.bangunan === selectedBangunan && jenisKodLokasi(loc.kodRuang) !== 'KAW'
+        : true;
       const matchStatus = selectedStatus ? loc.statusPemeriksaan === selectedStatus : true;
 
       return matchSearch && matchDept && matchBangunan && matchStatus;
     });
   }, [locations, searchTerm, selectedDept, selectedBangunan, selectedStatus]);
 
-  // Senarai bangunan/blok sebenar daripada data KEW.PA-7
+  // Senarai bangunan/blok sebenar daripada data KEW.PA-7 (luar bangunan diasingkan)
   const senaraiBangunan = useMemo(() => {
     const set = new Set<string>();
     locations.forEach((loc) => {
       const nama = (loc.bangunan || '').trim();
-      if (nama && nama !== '-') set.add(nama);
+      if (!nama || nama === '-') return;
+      if (jenisKodLokasi(loc.kodRuang) === 'KAW') return;
+      set.add(nama);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [locations]);
+
+  const jumlahLuarBangunan = useMemo(
+    () => locations.filter((loc) => jenisKodLokasi(loc.kodRuang) === 'KAW').length,
+    [locations]
+  );
 
   // Aggregate stats
   const stats = useMemo(() => {
@@ -557,7 +570,11 @@ export default function DirektoriLokasiSection({
             <span className="text-2xl font-extrabold text-indigo-700 font-mono">{senaraiBangunan.length}</span>
             <span className="text-xs text-indigo-600">blok</span>
           </div>
-          <span className="text-[10px] text-slate-400 mt-1 block">Mengikut kod KEW.PA-7</span>
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            {jumlahLuarBangunan > 0
+              ? `+ ${jumlahLuarBangunan} ruang Luar Bangunan (KAW)`
+              : 'Mengikut kod KEW.PA-7'}
+          </span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
@@ -622,19 +639,30 @@ export default function DirektoriLokasiSection({
             </select>
           </div>
 
-          {/* Bangunan / Blok Filter */}
+          {/* Jenis & Bangunan / Blok Filter — bangunan dan luar bangunan diasingkan */}
           <div className="md:col-span-3">
             <select
               value={selectedBangunan}
               onChange={(e) => setSelectedBangunan(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none font-medium"
             >
-              <option value="">Semua Bangunan / Blok</option>
-              {senaraiBangunan.map((nama) => (
-                <option key={nama} value={nama}>
-                  {nama}
-                </option>
-              ))}
+              <option value="">Semua Lokasi ({locations.length})</option>
+              {jumlahLuarBangunan > 0 && (
+                <optgroup label="Luar Bangunan (KAW)">
+                  <option value={FILTER_LUAR_BANGUNAN}>
+                    Luar Bangunan (KAW) — {jumlahLuarBangunan} ruang
+                  </option>
+                </optgroup>
+              )}
+              {senaraiBangunan.length > 0 && (
+                <optgroup label={`Bangunan / Blok (${senaraiBangunan.length})`}>
+                  {senaraiBangunan.map((nama) => (
+                    <option key={nama} value={nama}>
+                      {nama}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
@@ -665,8 +693,16 @@ export default function DirektoriLokasiSection({
               </span>
             )}
             {selectedBangunan && (
-              <span className="bg-sky-50 text-sky-800 px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border border-sky-200">
-                Bangunan: {selectedBangunan}
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border ${
+                  selectedBangunan === FILTER_LUAR_BANGUNAN
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-sky-50 text-sky-800 border border-sky-200'
+                }`}
+              >
+                {selectedBangunan === FILTER_LUAR_BANGUNAN
+                  ? 'Luar Bangunan (KAW)'
+                  : `Bangunan: ${selectedBangunan}`}
                 <button onClick={() => setSelectedBangunan('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
               </span>
             )}

@@ -25,6 +25,7 @@ import type {
   TenureNotice,
   UserSession,
   OfficerRoleSummary,
+  OfficerLokasiDiselia,
 } from './types';
 
 /** Kredensial yang dijana Worker semasa pendaftaran / set semula. */
@@ -187,6 +188,7 @@ interface OfficerRow {
   role: string | null;
   status: string | null;
   roles?: OfficerRoleSummary[];
+  lokasiDiselia?: OfficerLokasiDiselia[];
 }
 
 function toUserSession(row: OfficerRow): UserSession {
@@ -201,6 +203,7 @@ function toUserSession(row: OfficerRow): UserSession {
     ext: row.sambungan ?? undefined,
     status: (row.status as UserSession['status']) ?? 'Aktif',
     roles: row.roles ?? [],
+    lokasiDiselia: row.lokasiDiselia ?? [],
   };
 }
 

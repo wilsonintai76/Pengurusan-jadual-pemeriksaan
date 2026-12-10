@@ -161,11 +161,22 @@ export interface UserSession {
   grade?: string;
   phone?: string;
   ext?: string;
-  roomAssigned?: string;
-  programmeAssigned?: string;
   status?: 'Aktif' | 'Cuti' | 'Tidak Aktif';
   /** Semua peranan aktif — seorang pegawai boleh memegang lebih daripada satu. */
   roles?: OfficerRoleSummary[];
+  /**
+   * Ruang yang diselia — diterbitkan daripada lantikan PENYELIA_LOKASI (skop LOCATION)
+   * dan penjaga ruang KEW.PA-7. Satu sumber dengan `v_locations_full.penjaga`,
+   * jadi Direktori Pegawai dan Direktori Lokasi tidak boleh bercanggah.
+   */
+  lokasiDiselia?: OfficerLokasiDiselia[];
+}
+
+export interface OfficerLokasiDiselia {
+  id: string;
+  kodRuang: string;
+  nama: string;
+  bangunan?: string;
 }
 
 export interface DepartmentInfo {

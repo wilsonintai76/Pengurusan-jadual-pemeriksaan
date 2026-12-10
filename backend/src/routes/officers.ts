@@ -54,6 +54,67 @@ export interface OfficerRoleRow {
   validTo: string | null;
 }
 
+export interface OfficerLokasiRow {
+  id: string;
+  kodRuang: string;
+  nama: string;
+  bangunan: string;
+}
+
+/**
+ * Ruang yang diselia setiap pegawai.
+ *
+ * Sumbernya sama seperti `v_locations_full.penjaga`: penjaga ruang (KEW.PA-7) dan
+ * lantikan `PENYELIA_LOKASI` berskop LOCATION. Dengan ini Direktori Pegawai memaparkan
+ * ruang yang SAMA dengan Direktori Lokasi tanpa perlu menyimpan teks berasingan.
+ */
+async function loadLokasiDiselia(
+  db: AppEnv['Bindings']['DB'],
+  officerIds: string[]
+): Promise<Map<string, OfficerLokasiRow[]>> {
+  const grouped = new Map<string, OfficerLokasiRow[]>();
+  if (!officerIds.length) return grouped;
+
+  for (let index = 0; index < officerIds.length; index += 40) {
+    const chunk = officerIds.slice(index, index + 40);
+    const placeholders = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(
+        `SELECT lc.officer_id AS officerId,
+                l.id, l.kod_ruang AS kodRuang, l.nama, b.nama AS bangunan
+           FROM location_custodians lc
+           JOIN locations l ON l.id = lc.location_id
+           JOIN buildings b ON b.id = l.building_id
+          WHERE lc.officer_id IN (${placeholders})
+         UNION
+         SELECT ra.officer_id, l.id, l.kod_ruang, l.nama, b.nama
+           FROM role_assignments ra
+           JOIN locations l ON l.id = ra.scope_id
+           JOIN buildings b ON b.id = l.building_id
+          WHERE ra.scope_type = 'LOCATION' AND ra.role_id = 'PENYELIA_LOKASI'
+            AND ra.status = 'AKTIF' AND ra.valid_from <= date('now')
+            AND (ra.valid_to IS NULL OR ra.valid_to >= date('now'))
+            AND ra.officer_id IN (${placeholders})
+          ORDER BY kodRuang`
+      )
+      .bind(...chunk, ...chunk)
+      .all<{ officerId: string } & OfficerLokasiRow>();
+
+    (results ?? []).forEach((row) => {
+      const list = grouped.get(row.officerId) ?? [];
+      list.push({
+        id: row.id,
+        kodRuang: row.kodRuang,
+        nama: row.nama,
+        bangunan: row.bangunan,
+      });
+      grouped.set(row.officerId, list);
+    });
+  }
+
+  return grouped;
+}
+
 /** Peranan aktif (jawatan + lantikan) bagi sekumpulan pegawai, dikumpul sekali gus. */
 async function loadActiveRoles(
   db: AppEnv['Bindings']['DB'],
@@ -105,10 +166,17 @@ async function loadActiveRoles(
 async function withRoles<T extends { id: string }>(
   db: AppEnv['Bindings']['DB'],
   row: T | null | undefined
-): Promise<(T & { roles: OfficerRoleRow[] }) | null> {
+): Promise<(T & { roles: OfficerRoleRow[]; lokasiDiselia: OfficerLokasiRow[] }) | null> {
   if (!row) return null;
-  const grouped = await loadActiveRoles(db, [row.id]);
-  return { ...row, roles: grouped.get(row.id) ?? [] };
+  const [roles, lokasi] = await Promise.all([
+    loadActiveRoles(db, [row.id]),
+    loadLokasiDiselia(db, [row.id]),
+  ]);
+  return {
+    ...row,
+    roles: roles.get(row.id) ?? [],
+    lokasiDiselia: lokasi.get(row.id) ?? [],
+  };
 }
 
 export const officersRoute = new Hono<AppEnv>()
@@ -128,10 +196,16 @@ export const officersRoute = new Hono<AppEnv>()
         : await statement.all();
 
       const officers = (results ?? []) as Array<{ id: string }>;
-      const rolesByOfficer = await loadActiveRoles(
-        c.env.DB,
-        officers.map((officer) => officer.id)
-      );
+      const [rolesByOfficer, lokasiByOfficer] = await Promise.all([
+        loadActiveRoles(
+          c.env.DB,
+          officers.map((officer) => officer.id)
+        ),
+        loadLokasiDiselia(
+          c.env.DB,
+          officers.map((officer) => officer.id)
+        ),
+      ]);
 
       const data = officers.map((officer) => {
         const roles = rolesByOfficer.get(officer.id) ?? [];
@@ -140,6 +214,7 @@ export const officersRoute = new Hono<AppEnv>()
           // Label jawatan diterbitkan daripada lantikan aktif — bukan terus daripada `officers.peranan`.
           role: resolveDisplayRole(roles, (officer as { role?: string }).role ?? ''),
           roles,
+          lokasiDiselia: lokasiByOfficer.get(officer.id) ?? [],
         };
       });
 

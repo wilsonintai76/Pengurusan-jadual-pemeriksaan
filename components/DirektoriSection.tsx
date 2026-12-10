@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, Briefcase, BadgeCheck, Copy, KeyRound } from 'lucide-react';
+import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, BadgeCheck, Copy, KeyRound } from 'lucide-react';
 import { useDepartments } from '@/lib/useReferenceData';
 import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment, RoleScopeType } from '@/lib/types';
 import type { AccessPermission, IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
@@ -53,6 +53,13 @@ const lantikanHampirLuput = (user: UserSession) =>
     const hari = hariKeTamat(r.validTo);
     return hari !== null && hari >= 0 && hari <= HARI_AMARAN_LUPUT;
   });
+
+/**
+ * Ruang yang diselia pegawai — diterbitkan daripada lantikan PENYELIA_LOKASI dan penjaga
+ * ruang KEW.PA-7, iaitu sumber yang sama dengan Direktori Lokasi. Tiada medan teks bebas.
+ */
+const ringkasLokasiDiselia = (user: UserSession): string =>
+  (user.lokasiDiselia ?? []).map((lokasi) => `${lokasi.kodRuang} ${lokasi.nama}`).join('; ');
 
 interface DirektoriSectionProps {
   currentUser?: UserSession | null;
@@ -245,8 +252,6 @@ export default function DirektoriSection({
     grade: '',
     phone: '',
     ext: '',
-    roomAssigned: '',
-    programmeAssigned: '',
     status: 'Aktif' as 'Aktif' | 'Cuti' | 'Tidak Aktif',
   });
 
@@ -382,8 +387,6 @@ export default function DirektoriSection({
       grade: '',
       phone: '',
       ext: '',
-      roomAssigned: '',
-      programmeAssigned: '',
       status: 'Aktif',
     });
     setFormError('');
@@ -404,8 +407,6 @@ export default function DirektoriSection({
       grade: user.grade || '',
       phone: user.phone || '',
       ext: user.ext || '',
-      roomAssigned: user.roomAssigned || '',
-      programmeAssigned: user.programmeAssigned || '',
       status: (user.status || 'Aktif') as 'Aktif' | 'Cuti' | 'Tidak Aktif',
     });
     setFormError('');
@@ -473,8 +474,6 @@ export default function DirektoriSection({
         grade: '',
         phone: '',
         ext: '',
-        roomAssigned: '',
-        programmeAssigned: '',
         status: 'Aktif',
       });
       resetPerananTanda();
@@ -543,8 +542,6 @@ export default function DirektoriSection({
       grade: formData.grade.trim(),
       phone: formData.phone.trim() || undefined,
       ext: formData.ext.trim() || undefined,
-      roomAssigned: formData.roomAssigned.trim() || undefined,
-      programmeAssigned: formData.programmeAssigned.trim() || undefined,
       status: formData.status,
     };
 
@@ -577,7 +574,7 @@ export default function DirektoriSection({
   const handleExportCSV = () => {
     let csv = 'Bil,Nama Pegawai,Emel,Jabatan,Peranan Utama,Peranan & Skop,Tarikh Luput Terdekat,Gred,Telefon,Sambungan,Skop Tugas/Bilik,Status\n';
     filteredUsers.forEach((u, i) => {
-      const scope = u.roomAssigned || u.programmeAssigned || '-';
+      const scope = ringkasLokasiDiselia(u) || '-';
       const lantikan =
         lantikanPegawai(u)
           .map(
@@ -648,8 +645,7 @@ export default function DirektoriSection({
         u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
         u.dept.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (u.roomAssigned && u.roomAssigned.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (u.programmeAssigned && u.programmeAssigned.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        ringkasLokasiDiselia(u).toLowerCase().includes(searchQuery.toLowerCase()) ||
         (u.ext && u.ext.includes(searchQuery));
 
       const matchesRole = roleFilter === 'SEMUA' || normalizeRole(u.role) === roleFilter;
@@ -1179,24 +1175,35 @@ export default function DirektoriSection({
                             </span>
                           </td>
 
-                          {/* 5. Assigned Scope / Rooms */}
+                          {/* 5. Assigned Scope / Rooms — diterbitkan daripada Direktori Lokasi */}
                           <td className="py-3.5 px-4">
-                            {user.roomAssigned ? (
-                              <div className="flex items-center gap-1.5 text-cyan-800 font-medium text-[11px]">
-                                <Building2 className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
-                                <span className="truncate max-w-[170px]" title={user.roomAssigned}>
-                                  {user.roomAssigned}
-                                </span>
-                              </div>
-                            ) : user.programmeAssigned ? (
-                              <div className="flex items-center gap-1.5 text-blue-800 font-medium text-[11px]">
-                                <Briefcase className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                <span className="truncate max-w-[170px]" title={user.programmeAssigned}>
-                                  {user.programmeAssigned}
-                                </span>
+                            {(user.lokasiDiselia ?? []).length > 0 ? (
+                              <div className="space-y-1">
+                                {(user.lokasiDiselia ?? []).slice(0, 2).map((lokasi) => (
+                                  <div
+                                    key={lokasi.id}
+                                    className="flex items-start gap-1.5 text-cyan-800 font-medium text-[11px]"
+                                    title={`${lokasi.kodRuang} · ${lokasi.nama}`}
+                                  >
+                                    <Building2 className="w-3.5 h-3.5 text-cyan-600 shrink-0 mt-0.5" />
+                                    <span className="min-w-0">
+                                      <span className="block truncate max-w-[170px]">{lokasi.nama}</span>
+                                      <span className="block font-mono text-[9px] text-cyan-600/80 truncate max-w-[170px]">
+                                        {lokasi.kodRuang}
+                                      </span>
+                                    </span>
+                                  </div>
+                                ))}
+                                {(user.lokasiDiselia ?? []).length > 2 && (
+                                  <span className="inline-block font-mono text-[9px] font-bold text-slate-500">
+                                    +{(user.lokasiDiselia ?? []).length - 2} ruang lagi
+                                  </span>
+                                )}
                               </div>
                             ) : (
-                              <span className="text-slate-400 italic text-[11px]">Pemeriksaan Silang & Am</span>
+                              <span className="text-slate-400 italic text-[11px]">
+                                Pemeriksaan Silang &amp; Am
+                              </span>
                             )}
                           </td>
 
@@ -1752,21 +1759,23 @@ export default function DirektoriSection({
                 </div>
               )}
 
-              {viewingUser.roomAssigned && (
-                <div className="flex items-start justify-between pb-2 border-b border-slate-200/80 gap-2">
-                  <span className="text-cyan-800 font-medium">Bilik/Makmal Jagaan:</span>
-                  <span className="font-bold text-cyan-950 text-right">
-                    {viewingUser.roomAssigned}
-                  </span>
-                </div>
-              )}
-
-              {viewingUser.programmeAssigned && (
-                <div className="flex items-start justify-between pb-2 border-b border-slate-200/80 gap-2">
-                  <span className="text-blue-800 font-medium">Program Akademik:</span>
-                  <span className="font-bold text-blue-950 text-right">
-                    {viewingUser.programmeAssigned}
-                  </span>
+              {(viewingUser.lokasiDiselia ?? []).length > 0 && (
+                <div className="space-y-1.5 pb-2 border-b border-slate-200/80">
+                  <div className="flex items-center gap-1.5 text-cyan-800 font-medium">
+                    <Building2 className="w-3.5 h-3.5 text-cyan-600" />
+                    <span>Ruang Diselia ({viewingUser.lokasiDiselia?.length}):</span>
+                  </div>
+                  <ul className="space-y-1 pl-5 list-disc">
+                    {(viewingUser.lokasiDiselia ?? []).map((lokasi) => (
+                      <li key={lokasi.id} className="text-cyan-950 text-[11px]">
+                        <span className="font-bold">{lokasi.nama}</span>
+                        <span className="block font-mono text-[10px] text-cyan-700/80">
+                          {lokasi.kodRuang}
+                          {lokasi.bangunan ? ` · ${lokasi.bangunan}` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

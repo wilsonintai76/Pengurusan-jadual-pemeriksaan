@@ -1,0 +1,32 @@
+fix(direktori): pautkan Direktori Pegawai dengan ruang sebenar & asingkan Luar Bangunan
+
+Dua aduan pengguna diselesaikan.
+
+1. Direktori Lokasi <-> Direktori Pegawai tidak segerak
+- Punca: lajur "Skop Tugas / Bilik / Program" menggunakan medan teks bebas
+  `roomAssigned`/`programmeAssigned` yang TIADA kolumnya dalam D1 ? nilai itu
+  dibuang secara senyap, jadi sel sentiasa kosong dan pentadbir terpaksa
+  menetapkan semula penyelia + ruang di Direktori Pegawai.
+- `GET /api/officers` (dan respons cipta/kemaskini) kini memulangkan
+  `lokasiDiselia[]` ? ruang yang diselia, diterbitkan daripada `location_custodians`
+  (KEW.PA-7) DAN lantikan `PENYELIA_LOKASI` berskop LOCATION. Sumbernya sama
+  dengan `v_locations_full.penjaga`, jadi kedua-dua direktori tidak boleh
+  bercanggah dan tiada medan berganda untuk diselenggara.
+- Direktori Pegawai memaparkan nama + kod ruang (2 pertama, "+N ruang lagi"),
+  carian dan eksport CSV turut menggunakan ruang sebenar; profil pegawai
+  menyenaraikan semua ruang diselia.
+- Medan mati `roomAssigned`/`programmeAssigned` dibuang daripada jenis, borang
+  dan muatan `onUpdateUser`.
+
+2. Penapis lokasi dipecahkan kepada Bangunan dan Luar Bangunan
+- Pemilih tunggal "Semua Bangunan / Blok" kini menggunakan optgroup:
+  "Luar Bangunan (KAW)" dan "Bangunan / Blok (N)".
+- Pilihan Luar Bangunan menapis mengikut jenis kod KEW.PA-7 (`KAW`), bukan nama
+  bangunan pseudo `BGN-KAW`, jadi bangunan sebenar tidak bercampur dengan KAW.
+- Kad statistik "Bangunan / Blok" menyatakan bilangan ruang Luar Bangunan
+  secara berasingan.
+
+Data sedia ada: 17 baris `location_custodians` + 16 lantikan PENYELIA_LOKASI aktif
+sudah wujud ? kini kelihatan tanpa perlu pendaftaran semula.
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
