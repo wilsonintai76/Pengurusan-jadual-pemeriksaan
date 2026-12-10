@@ -975,7 +975,7 @@ Setiap penerbitan menaikkan nombor binaan secara automatik dan ditandakan sebaga
 | Perkara | Nilai |
 | --- | --- |
 | Akaun Cloudflare | `wilsonintai76@gmail.com` (`0a95bd1dec2ca90909a8a41fe077dce5`) |
-| Frontend (Workers Static Assets) | https://portal.inspect-able.com |
+| Frontend (Workers Static Assets) | https://www.inspect-able.com |
 | Backend (Hono Worker) | https://api.inspect-able.com |
 | Sandaran workers.dev | https://portal-aset-poliku.wilsonintai76.workers.dev · https://portal-aset-poliku-backend.wilsonintai76.workers.dev |
 | D1 | `poliku-aset-d1` (`2b19f990-83de-4b9d-9e35-e401bbbb41a5`) |
@@ -997,13 +997,14 @@ Portal boleh dihoskan pada domain berjenama. `workers_dev: true` dikekalkan dala
 
 | Peranan | Domain sasaran | Worker |
 | --- | --- | --- |
-| Portal (SPA) | `portal.inspect-able.com` | `portal-aset-poliku` |
+| Portal (SPA) | `www.inspect-able.com` (utama) · `portal.inspect-able.com` (alias) | `portal-aset-poliku` |
 | API | `api.inspect-able.com` | `portal-aset-poliku-backend` |
 | E-mel (Resend) | `inspect-able.com` (disahkan) | — (rekod DKIM/SPF di Resend) |
 
-> `www.inspect-able.com` masih dipegang Worker `inspect-able` (versi 1.10.955) dalam akaun yang
-> sama. Tukar pattern `routes` dalam `wrangler.jsonc` kepada `www` **selepas** aplikasi lama itu
-> dipindahkan atau dimatikan, jika tidak deploy akan gagal kerana domain telah digunakan.
+> `www.inspect-able.com` **diambil alih** daripada Worker `inspect-able` (versi 1.10.955) pada
+> 2026-12-10 dengan melepaskan *custom domain* melalui API
+> (`DELETE /accounts/<id>/workers/domains/<domain_id>`); aplikasi lama masih boleh diakses pada
+> `inspect-able.com`, `kiosk.`, `auth.` dan `mobile.`.
 
 **Prasyarat:** zon `inspect-able.com` mesti dalam akaun Cloudflare yang sama dengan Worker, dan
 token yang menjalankan `wrangler deploy` memerlukan **Zone:Read + DNS:Edit + Workers Routes:Edit**.
@@ -1073,7 +1074,8 @@ kekal** sepanjang proses supaya kegagalan custom domain tidak mematikan laman.
 
 **Status migrasi (akaun `wilsonintai76@gmail.com`):** selesai — D1 (421 lokasi, 3,730 aset,
 27 pegawai, 45 dokumen), R2 45 objek dan KV dipindahkan; Worker baharu berjalan pada
-`api.inspect-able.com` dan `portal.inspect-able.com`. `JWT_SECRET` baharu telah ditetapkan
+`api.inspect-able.com`, `www.inspect-able.com` (utama) dan `portal.inspect-able.com` (alias).
+`JWT_SECRET` baharu telah ditetapkan
 (semua sesi lama tamat, pengguna log masuk semula).
 
 Semakan pantas selepas pemindahan:
@@ -1081,7 +1083,7 @@ Semakan pantas selepas pemindahan:
 ```powershell
 curl.exe -s https://api.inspect-able.com/health
 curl.exe -s https://api.inspect-able.com/api/public/stats
-curl.exe -s https://portal.inspect-able.com/version.json
+curl.exe -s https://www.inspect-able.com/version.json
 ```
 
 > **E-mel aktif:** `RESEND_API_KEY` telah ditetapkan dalam akaun baharu dan domain
@@ -1174,7 +1176,7 @@ mengumumkan tarikh. Sumbernya `GET /api/calendar?tahun=<sesiTahun>`.
    npx wrangler deployments list --config backend/wrangler.jsonc
    ```
 4. Versi dipaparkan pada *footer* aplikasi dan boleh disemak tanpa membuka UI:
-   `https://portal.inspect-able.com/version.json`
+   `https://www.inspect-able.com/version.json`
 
 > `npm run build` (tanpa deploy) menggunakan `VITE_API_URL` daripada `.env.production`. Jika backend dialihkan ke akaun/subdomain lain, kemas kini fail tersebut (atau tetapkan `VITE_API_URL` sebelum deploy).
 
