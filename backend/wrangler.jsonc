@@ -10,7 +10,7 @@
     {
       "binding": "DB",
       "database_name": "poliku-aset-d1",
-      "database_id": "c43471bf-b53c-4417-a011-22c4c918fbfa"
+      "database_id": "2b19f990-83de-4b9d-9e35-e401bbbb41a5"
     }
   ],
 
@@ -18,7 +18,7 @@
   "kv_namespaces": [
     {
       "binding": "KV",
-      "id": "d07627372fea41e6a6b09aa8dda645bc"
+      "id": "c5f8cffd102d4ec8b22552bb560a306e"
     }
   ],
 
@@ -40,8 +40,14 @@
     "crons": ["0 1 * * *"]
   },
 
-  // Custom domain (api.inspect-able.com) belum diaktifkan: token wrangler semasa tiada
-  // kebenaran zon/DNS. Ditambah melalui dashboard dahulu, kemudian diaktifkan di sini.
+  // Custom domain: api.inspect-able.com — zon kini dalam akaun yang sama.
+  "routes": [
+    { "pattern": "api.inspect-able.com", "custom_domain": true }
+  ],
+
+  // Custom domain (api.inspect-able.com) memerlukan zon dalam akaun yang sama;
+  // `workers_dev: true` dikekalkan supaya laman kekal boleh diakses jika langkah
+  // custom domain gagal.
   "workers_dev": true,
 
   // 6. E-mel transaksional (Resend). Kunci API ialah RAHSIA —
@@ -49,7 +55,7 @@
   //    Domain pengirim mesti disahkan di Resend (lihat README: E-mel automatik).
   "vars": {
     "RESEND_FROM": "Portal POLIKU <noreply@mail.inspect-able.com>",
-    "PORTAL_URL": "https://portal-aset-poliku.wilson-b6f.workers.dev"
+    "PORTAL_URL": "https://portal.inspect-able.com"
   },
 
   "observability": {

@@ -9,11 +9,15 @@
     "not_found_handling": "single-page-application"
   },
 
-  // Domain pengeluar: www.inspect-able.com (zon mesti dalam akaun Cloudflare yang sama).
-  // URL workers.dev dikekalkan sebagai sandaran.
+  // Domain pengeluar: portal.inspect-able.com (zon dalam akaun yang sama).
+  // `www.inspect-able.com` belum diambil alih kerana masih dipegang Worker `inspect-able`
+  // (versi lama) dalam akaun ini — tukar pattern selepas aplikasi lama dipindahkan/dimatikan.
   "routes": [
-    { "pattern": "www.inspect-able.com", "custom_domain": true }
+    { "pattern": "portal.inspect-able.com", "custom_domain": true }
   ],
+
+  // Kekalkan workers.dev sebagai sandaran jika custom domain gagal.
+  "workers_dev": true,
 
   "observability": {
     "enabled": true

@@ -166,7 +166,11 @@ function fasaCreate(folder) {
     capture: true,
     benarkanGagal: true,
   });
-  const kvId = kvHasil.stdout.match(/id\s*=\s*"([0-9a-f]{32})"/)?.[1] ?? '';
+  // Format output berbeza mengikut versi wrangler: `id = "..."` (TOML) atau `"id": "..."` (JSON).
+  const kvId =
+    kvHasil.stdout.match(/id\s*[=:]\s*"([0-9a-f]{32})"/)?.[1] ??
+    kvHasil.stdout.match(/"id"\s*:\s*"([0-9a-f]{32})"/)?.[1] ??
+    '';
 
   jalankan(`npx wrangler r2 bucket create ${BUCKET}`, { env, capture: true, benarkanGagal: true });
 

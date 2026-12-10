@@ -240,6 +240,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Token set semula kata laluan (hash SHA-256, sekali guna).
+    const tokenTable = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = \'table\' AND name = \'password_reset_tokens\'"',
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*1/.test(tokenTable)) {
+      console.log('\u25b8 Migrasi: token set semula kata laluan\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-10-token-set-semula.sql'
+      );
+    }
+
     console.log('▶ Migrasi skema D1 (remote)…');
     run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql'

@@ -21,6 +21,7 @@ import { requireAuth, getAuthUser, type AppEnv } from './middleware/auth';
 import { scanTenureNotices } from './lib/notices';
 import { mustChangePassword } from './lib/credentials';
 import { kuotaD1Middleware } from './lib/ralatD1';
+import { perluSesi } from './lib/laluanAwam';
 
 const app = new Hono<AppEnv>();
 
@@ -67,36 +68,11 @@ app.get('/', (c) => {
 
 app.get('/health', (c) => c.json({ status: 'ok', time: Date.now() }));
 
-// Laluan awam yang menulis data tetapi tidak memerlukan token (log masuk / daftar).
-const PUBLIC_MUTATION_PATHS = new Set([
-  '/api/auth/login',
-  '/api/auth/activate',
-  '/api/auth/register',
-]);
-
 // PBAC: semua tulisan ke API mesti datang daripada sesi pegawai yang sah.
-// GET yang membawa data pegawai/lokasi/jadual juga memerlukan sesi; rujukan awam
-// (jabatan, peranan, kalendar, tetapan landing) kekal terbuka.
-const PROTECTED_READ_PREFIXES = [
-  '/api/officers',
-  '/api/role-assignments',
-  '/api/locations',
-  '/api/schedules',
-  '/api/cycles',
-  '/api/kewpa7',
-  '/api/asset-health',
-];
-
+// Senarai laluan awam & laluan baca terlindung berada dalam `lib/laluanAwam.ts`.
 app.use('/api/*', async (c, next) => {
-  const method = c.req.method.toUpperCase();
   const path = new URL(c.req.url).pathname;
-  if (method === 'OPTIONS') return next();
-  if (method === 'GET' || method === 'HEAD') {
-    const protectedRead = PROTECTED_READ_PREFIXES.some((p) => path === p || path.startsWith(p + '/'));
-    return protectedRead ? requireAuth(c, next) : next();
-  }
-  if (PUBLIC_MUTATION_PATHS.has(path)) return next();
-  return requireAuth(c, next);
+  return perluSesi(c.req.method, path) ? requireAuth(c, next) : next();
 });
 
 // Statistik agregat (tiada data peribadi) untuk halaman landing sebelum log masuk.
