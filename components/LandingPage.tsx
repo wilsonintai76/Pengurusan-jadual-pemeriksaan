@@ -167,11 +167,11 @@ export default function LandingPage({
   };
 
   const handleForgotPassword = () => {
-    const contacts = [helpEmail, helpPhone].filter(Boolean).join(' / ');
     setError('');
-    setNotice(
-      `Untuk set semula kata laluan, sila hubungi ${assetUnitName}${contacts ? ` (${contacts})` : ''}.`
-    );
+    setNotice('');
+    // Halaman khas membolehkan pautan e-mel dihantar automatik; jika e-mel belum
+    // dikonfigurasi, halaman itu memaparkan arahan menghubungi Pentadbir Sistem.
+    window.location.assign('/lupa-kata-laluan');
   };
 
   const handleSignIn = async (event: React.FormEvent) => {

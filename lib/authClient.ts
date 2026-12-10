@@ -183,6 +183,24 @@ export async function login(username: string, password: string): Promise<AuthSes
   return persist(await authRequest<AuthSessionPayload>('/api/auth/login', { username, password }));
 }
 
+/** Minta pautan set semula dihantar ke e-mel rasmi pegawai. */
+export async function mintaSetSemulaKataLaluan(emel: string): Promise<string> {
+  const payload = await authRequest<{ message?: string }>('/api/auth/forgot-password', { emel });
+  return (
+    payload?.message ??
+    'Jika e-mel itu berdaftar dalam direktori pegawai, pautan set semula telah dihantar.'
+  );
+}
+
+/** Tetap semula kata laluan menggunakan token sekali guna daripada e-mel. */
+export async function tetapkanKataLaluanBaharu(token: string, newPassword: string): Promise<string> {
+  const payload = await authRequest<{ message?: string }>('/api/auth/reset-password', {
+    token,
+    newPassword,
+  });
+  return payload?.message ?? 'Kata laluan baharu telah disimpan. Sila log masuk.';
+}
+
 export async function changePassword(
   currentPassword: string,
   newPassword: string

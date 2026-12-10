@@ -54,7 +54,7 @@
   //    `npx wrangler secret put RESEND_API_KEY --config backend/wrangler.jsonc`
   //    Domain pengirim mesti disahkan di Resend (lihat README: E-mel automatik).
   "vars": {
-    "RESEND_FROM": "Portal POLIKU <noreply@mail.inspect-able.com>",
+    "RESEND_FROM": "Portal POLIKU <noreply@inspect-able.com>",
     "PORTAL_URL": "https://portal.inspect-able.com"
   },
 

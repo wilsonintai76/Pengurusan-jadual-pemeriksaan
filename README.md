@@ -974,11 +974,12 @@ Setiap penerbitan menaikkan nombor binaan secara automatik dan ditandakan sebaga
 
 | Perkara | Nilai |
 | --- | --- |
-| Akaun Cloudflare | `wilson@poliku.edu.my` |
-| Frontend (Workers Static Assets) | https://portal-aset-poliku.wilson-b6f.workers.dev |
-| Backend (Hono Worker) | https://portal-aset-poliku-backend.wilson-b6f.workers.dev |
-| D1 | `poliku-aset-d1` |
-| KV | `poliku-settings-kv` |
+| Akaun Cloudflare | `wilsonintai76@gmail.com` (`0a95bd1dec2ca90909a8a41fe077dce5`) |
+| Frontend (Workers Static Assets) | https://portal.inspect-able.com |
+| Backend (Hono Worker) | https://api.inspect-able.com |
+| Sandaran workers.dev | https://portal-aset-poliku.wilsonintai76.workers.dev · https://portal-aset-poliku-backend.wilsonintai76.workers.dev |
+| D1 | `poliku-aset-d1` (`2b19f990-83de-4b9d-9e35-e401bbbb41a5`) |
+| KV | `poliku-settings-kv` (`c5f8cffd102d4ec8b22552bb560a306e`) |
 | R2 | `poliku-aset-documents` |
 
 ### Arahan
@@ -996,9 +997,13 @@ Portal boleh dihoskan pada domain berjenama. `workers_dev: true` dikekalkan dala
 
 | Peranan | Domain sasaran | Worker |
 | --- | --- | --- |
-| Portal (SPA) | `www.inspect-able.com` | `portal-aset-poliku` |
+| Portal (SPA) | `portal.inspect-able.com` | `portal-aset-poliku` |
 | API | `api.inspect-able.com` | `portal-aset-poliku-backend` |
-| E-mel (Resend) | `mail.inspect-able.com` | — (rekod MX/TXT sahaja) |
+| E-mel (Resend) | `inspect-able.com` (disahkan) | — (rekod DKIM/SPF di Resend) |
+
+> `www.inspect-able.com` masih dipegang Worker `inspect-able` (versi 1.10.955) dalam akaun yang
+> sama. Tukar pattern `routes` dalam `wrangler.jsonc` kepada `www` **selepas** aplikasi lama itu
+> dipindahkan atau dimatikan, jika tidak deploy akan gagal kerana domain telah digunakan.
 
 **Prasyarat:** zon `inspect-able.com` mesti dalam akaun Cloudflare yang sama dengan Worker, dan
 token yang menjalankan `wrangler deploy` memerlukan **Zone:Read + DNS:Edit + Workers Routes:Edit**.
@@ -1065,6 +1070,42 @@ npm run deploy -- --skip-migrate
 Selepas itu tetapkan `VITE_API_URL` (`.env.production`) kepada domain API baharu, tambah blok
 `routes` dalam kedua-dua `wrangler.jsonc`, dan deploy semula. **Pastikan `workers_dev: true`
 kekal** sepanjang proses supaya kegagalan custom domain tidak mematikan laman.
+
+**Status migrasi (akaun `wilsonintai76@gmail.com`):** selesai — D1 (421 lokasi, 3,730 aset,
+27 pegawai, 45 dokumen), R2 45 objek dan KV dipindahkan; Worker baharu berjalan pada
+`api.inspect-able.com` dan `portal.inspect-able.com`. `JWT_SECRET` baharu telah ditetapkan
+(semua sesi lama tamat, pengguna log masuk semula).
+
+Semakan pantas selepas pemindahan:
+
+```powershell
+curl.exe -s https://api.inspect-able.com/health
+curl.exe -s https://api.inspect-able.com/api/public/stats
+curl.exe -s https://portal.inspect-able.com/version.json
+```
+
+> **E-mel aktif:** `RESEND_API_KEY` telah ditetapkan dalam akaun baharu dan domain
+> `inspect-able.com` disahkan di Resend (pengirim `noreply@inspect-able.com`). Ujian pantas:
+> `POST /api/auth/forgot-password` dengan e-mel pegawai berdaftar → pautan `/tetap-semula?token=…`.
+
+### E-mel automatik & pemulihan kata laluan
+
+E-mel transaksi dihantar melalui Resend (`https://api.resend.com/emails`) menggunakan `fetch`, jadi
+tiada SDK tambahan dalam Worker. Jika `RESEND_API_KEY` / `RESEND_FROM` tiada, penghantaran dilangkau
+dan API menjawab `503 EMAIL_NOT_CONFIGURED` — pendaftaran pegawai masih berjaya.
+
+| Aliran | Laluan API | Halaman |
+| --- | --- | --- |
+| Lupa kata laluan | `POST /api/auth/forgot-password` (`{ emel }`) | `/lupa-kata-laluan` |
+| Tetap semula kata laluan | `POST /api/auth/reset-password` (`{ token, newPassword }`) | `/tetap-semula?token=…` |
+| Kata laluan sementara pegawai baharu | dihantar automatik semasa `POST /api/officers` | — |
+
+- Token set semula disimpan sebagai **hash SHA-256** (`password_reset_tokens`), sah **60 minit**,
+  sekali guna, dan satu token aktif bagi setiap pegawai.
+- Respons `forgot-password` sentiasa sama supaya akaun berdaftar tidak boleh diteka.
+- Kedua-dua laluan dikecualikan daripada gerbang PBAC dalam [`backend/src/lib/laluanAwam.ts`](backend/src/lib/laluanAwam.ts);
+  halaman `/lupa-kata-laluan` dan `/tetap-semula` dipilih dalam [`src/main.tsx`](src/main.tsx) sebelum
+  aplikasi utama dimuatkan.
 
 ### Takwim Perancangan Tahunan (Tetapan)
 
@@ -1133,7 +1174,7 @@ mengumumkan tarikh. Sumbernya `GET /api/calendar?tahun=<sesiTahun>`.
    npx wrangler deployments list --config backend/wrangler.jsonc
    ```
 4. Versi dipaparkan pada *footer* aplikasi dan boleh disemak tanpa membuka UI:
-   `https://portal-aset-poliku.wilson-b6f.workers.dev/version.json`
+   `https://portal.inspect-able.com/version.json`
 
 > `npm run build` (tanpa deploy) menggunakan `VITE_API_URL` daripada `.env.production`. Jika backend dialihkan ke akaun/subdomain lain, kemas kini fail tersebut (atau tetapkan `VITE_API_URL` sebelum deploy).
 
