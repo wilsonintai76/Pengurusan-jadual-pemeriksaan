@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Crosshair, ShieldCheck, ShieldAlert, CheckCircle2, CalendarClock } from 'lucide-react';
+import { useState } from 'react';
+import { X, Crosshair, ShieldCheck, ShieldAlert, CalendarClock } from 'lucide-react';
 import { AppointmentSummary, InspectionSchedule, UserSession } from '@/lib/types';
 import { useCrossPairs } from '@/lib/useReferenceData';
 import { formatTarikhMY } from '@/lib/tarikh';
@@ -160,7 +160,6 @@ export default function ClaimLocationModal({
                   </tr>
                 ) : (
                   targetList.map((item) => {
-                    const isMyDeptRoom = item.jabatan === currentUser?.dept;
                     const isMePenjaga = currentUser && item.penjaga.toLowerCase().includes(currentUser.name.toLowerCase().split(' ')[0]);
 
                     return (

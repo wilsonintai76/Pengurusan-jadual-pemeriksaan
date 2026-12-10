@@ -107,33 +107,6 @@ export async function getCycle(db: DB, id: string): Promise<CycleRow | null> {
   return db.prepare(`${CYCLE_SELECT} WHERE c.id = ? LIMIT 1`).bind(id).first<CycleRow>();
 }
 
-/** Kitaran aktif yang meliputi tarikh pemeriksaan tertentu. */
-export async function findActiveCycleForDate(db: DB, date: string): Promise<CycleRow | null> {
-  return db
-    .prepare(
-      `${CYCLE_SELECT}
-       WHERE c.status = 'AKTIF' AND c.tarikh_mula <= ? AND c.tarikh_tamat >= ?
-       ORDER BY c.tarikh_mula DESC LIMIT 1`
-    )
-    .bind(date, date)
-    .first<CycleRow>();
-}
-
-/**
- * Kitaran yang meliputi tarikh tersebut tanpa mengira status (DRAF/AKTIF).
- * Digunakan untuk menyemak slot yang telah ditetapkan oleh pelan yang dikunci.
- */
-export async function findCycleCoveringDate(db: DB, date: string): Promise<CycleRow | null> {
-  return db
-    .prepare(
-      `${CYCLE_SELECT}
-       WHERE c.status IN ('DRAF', 'AKTIF') AND c.tarikh_mula <= ? AND c.tarikh_tamat >= ?
-       ORDER BY c.tarikh_mula DESC LIMIT 1`
-    )
-    .bind(date, date)
-    .first<CycleRow>();
-}
-
 export interface CreateCycleInput {
   sessionId?: string | null;
   kod?: string | null;
@@ -326,11 +299,6 @@ export async function closeCycle(db: DB, id: string): Promise<void> {
     )
     .bind(id)
     .run();
-}
-
-interface PairSource {
-  departmentId: string | null;
-  inspectorId: string | null;
 }
 
 /**

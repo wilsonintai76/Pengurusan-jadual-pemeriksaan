@@ -1,25 +1,5 @@
 import React, { useMemo } from 'react';
-import { 
-  CalendarDays, 
-  FileSignature, 
-  Crosshair, 
-  ArrowRight, 
-  ShieldAlert, 
-  CheckCircle2, 
-  Wrench, 
-  Recycle, 
-  Boxes,
-  Building,
-  Clock,
-  AlertTriangle,
-  ArrowUpRight,
-  TrendingUp,
-  SlidersHorizontal,
-  Flame,
-  Calendar,
-  X,
-  Bell
-} from 'lucide-react';
+import { CalendarDays, FileSignature, Crosshair, ArrowRight, ShieldAlert, CheckCircle2, Boxes, Building, Clock, AlertTriangle, ArrowUpRight, Calendar, X, Bell } from 'lucide-react';
 import { InspectionSchedule, AssetHealth } from '@/lib/types';
 import { 
   D3StatusDonutChart, 
@@ -97,7 +77,6 @@ export default function HomeSection({
     return deadline7DaysList;
   }, [deadline7DaysList, deadlineFilter]);
 
-
   // Calculate high-fidelity summary metrics
   const {
     totalRooms,
@@ -109,8 +88,6 @@ export default function HomeSection({
     overdueRooms,
     overdueList,
     peratusSelesai,
-    rosakCount,
-    usangCount,
   } = useMemo(() => {
     let totAssets = 0;
     let compRooms = 0;
@@ -120,17 +97,9 @@ export default function HomeSection({
     let overRooms = 0;
     const overList: Array<InspectionSchedule & { overdueDays: number }> = [];
 
-    let rCount = 0;
-    let uCount = 0;
-
     schedules.forEach((s) => {
       const qty = s.kuantiti || 0;
       totAssets += qty;
-
-      if (s.laporanPraJkpak) {
-        rCount += s.laporanPraJkpak.rosak || 0;
-        uCount += s.laporanPraJkpak.usang || 0;
-      }
 
       if (s.status === 'Selesai') {
         compRooms += 1;
@@ -167,8 +136,6 @@ export default function HomeSection({
       overdueRooms: overRooms,
       overdueList: overList,
       peratusSelesai: pct,
-      rosakCount: rCount,
-      usangCount: uCount,
     };
   }, [schedules, today]);
 

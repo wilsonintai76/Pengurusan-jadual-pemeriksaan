@@ -1,18 +1,18 @@
 # Cloudflare Workers Backend: Portal Pengurusan Aset Alih POLIKU
 
-Backend serverless berprestasi tinggi berasaskan **Cloudflare Edge (Free Tier)** menggunakan rangka kerja **Hono v4** dan **Hono RPC**.
+Backend serverless berprestasi tinggi berasaskan **Cloudflare Edge (Free Tier)** menggunakan rangka kerja **Hono v4**.
 
 ---
 
 ## 🛠️ Seni Bina Teknologi (Cloudflare Free Tier)
 
 | Komponen Cloudflare | Peranan & Spesifikasi | Had Pelan Percuma (Free Tier) |
-|---|---|---|
+| --- | --- | --- |
 | **Cloudflare D1** | Pangkalan data SQL Serverless (SQLite) untuk rekod lokasi, jadual 1PP AM 2.4, pegawai & log audit PBAC. | 5M bacaan/hari, 100k tulisan/hari, 5GB simpanan |
 | **Cloudflare KV** | Storan *Key-Value* berkecepatan ultra tinggi di pinggir (*edge*) untuk tetapan sesi dan amaran audit. | 100k bacaan/hari, 1k tulisan/hari, 1GB data |
 | **Cloudflare R2** | Storan fail/objek serasi S3 untuk arkib borang KEW.PA-7, KEW.PA-10, & KEW.PA-11 bertandatangan ($0 bayaran egress!). | 10 GB simpanan, 1M muat naik (Class A), 10M muat turun (Class B) |
 | **Workers AI** | Model LLM/Vision terbuka (`@cf/meta/llama-3.1-8b-instruct`) untuk pengekstrakan borang & justifikasi kerosakan aset. | 10,000 Neurons/hari percuma |
-| **Hono + Hono RPC** | Rangka kerja Web moden ultra-pantas dengan keselamatan jenis hujung-ke-hujung (*End-to-End Type Safety*). | Bebas lesen (Open Source) |
+| **Hono** | Rangka kerja Web moden ultra-pantas untuk laluan REST `/api/*`. | Bebas lesen (Open Source) |
 
 ---
 
@@ -64,26 +64,25 @@ Pelayan tempatan akan aktif pada: `http://localhost:8787`
 
 ---
 
-## 🔗 Hono RPC Client (Integrasi Frontend)
+## 🔗 Klien API Frontend
 
-Di bahagian frontend ([lib/apiClient.ts](file:///d:/portal-pengurusan-pemeriksaan-aset-alih-poliku/lib/apiClient.ts)), klien Hono RPC diimport dengan jenis `AppType`:
+Frontend memanggil semua laluan `/api/*` melalui klien tunggal
+[`lib/dataApi.ts`](../../lib/dataApi.ts) (`API_BASE_URL` daripada `lib/apiConfig.ts`),
+dengan token sesi dihantar melalui `lib/authClient.ts`:
 
 ```typescript
-import { apiClient, backendApi } from '@/lib/apiClient';
+import { dataApi } from '@/lib/dataApi';
 
-// Panggilan jenis-selamat (Type-safe RPC) dengan auto-complete penuh:
-const response = await apiClient.api.locations.$get({ query: { dept: 'JTMK' } });
-const { data } = await response.json();
+// Senarai lokasi (memerlukan sesi)
+const locations = await dataApi.locations.list();
 
 // Tambah lokasi ke Cloudflare D1 (tiada koordinat GPS — peta guna imej kampus):
-await apiClient.api.locations.$post({
-  json: {
-    kodRuang: 'MAK-JTMK-03',
-    nama: 'Makmal AI & Edge Computing',
-    jabatan: 'JTMK',
-    bangunan: 'JKM1',
-    penjaga: 'En. Wilson Intai'
-  }
+await dataApi.locations.create({
+  kodRuang: 'MAK-JTMK-03',
+  nama: 'Makmal AI & Edge Computing',
+  jabatan: 'JTMK',
+  bangunan: 'JKM1',
+  aras: 'Aras 1',
 });
 ```
 

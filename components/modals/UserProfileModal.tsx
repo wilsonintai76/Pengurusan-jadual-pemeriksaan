@@ -1,28 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  X, 
-  User, 
-  KeyRound, 
-  History, 
-  Save, 
-  Building2, 
-  ShieldCheck, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  FileText, 
-  Check, 
-  Lock, 
-  Eye, 
-  EyeOff, 
-  Phone, 
-  BadgeCheck,
-  Briefcase,
-  Mail,
-  ExternalLink,
-  Sparkles,
-  LogOut
-} from 'lucide-react';
+import { X, User, KeyRound, History, Save, Building2, ShieldCheck, CheckCircle2, Clock, FileText, Lock, Eye, EyeOff, Phone, BadgeCheck, Briefcase, Mail, LogOut } from 'lucide-react';
 import { UserSession, InspectionSchedule } from '@/lib/types';
 import { MIN_PASSWORD_LENGTH, changePassword } from '@/lib/authClient';
 import { ROLE_LABELS } from '@/lib/systemRoles';
@@ -68,7 +45,6 @@ export default function UserProfileModal({
   const [showNewPass, setShowNewPass] = useState(false);
   const [passSaved, setPassSaved] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
-
 
   // User Inspection History
   const mySchedules = schedules.filter(s => {

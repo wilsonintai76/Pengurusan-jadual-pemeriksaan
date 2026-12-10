@@ -1,36 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  MapPin, 
-  Search, 
-  Filter, 
-  Plus, 
-  Download, 
-  Building, 
-  Layers, 
-  Edit3, 
-  Trash2, 
-  Calendar, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle,
-  ExternalLink,
-  X,
-  Copy,
-  Check,
-  UserCheck,
-  Sparkles,
-  FileText,
-  FileSpreadsheet,
-  Upload,
-  RefreshCw,
-  Table as TableIcon,
-  Map as MapIcon,
-  Compass
-} from 'lucide-react';
+import { MapPin, Search, Plus, Download, Building, Layers, Edit3, Trash2, CheckCircle2, Clock, AlertCircle, ExternalLink, X, Copy, Check, UserCheck, Sparkles, FileText, FileSpreadsheet, RefreshCw, Table as TableIcon, Map as MapIcon } from 'lucide-react';
 import { LocationInfo, PegawaiBertanggungjawab, RoleAssignment, UserSession } from '@/lib/types';
 import { useBuildings, useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveManageScope, canManageLocation } from '@/lib/manageScope';
-import { deriveKategoriRuang, parseKodLokasi } from '@/lib/kodLokasi';
+import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
 import { assetCsvFileName, buildAssetCsv, downloadCsv } from '@/lib/assetCsv';
 import { formatTarikhMY } from '@/lib/tarikh';
 import { dataApi } from '@/lib/dataApi';
@@ -97,7 +70,6 @@ export default function DirektoriLokasiSection({
     preview: string;
   } | null>(null);
   const [extractedAssets, setExtractedAssets] = useState<AssetPayload[] | null>(null);
-  const [dragActive, setDragActive] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState<Partial<LocationInfo>>({
@@ -108,6 +80,9 @@ export default function DirektoriLokasiSection({
     aras: '',
     pegawaiBertanggungjawabList: [],
   });
+
+  /** Jenis lokasi: BGN (bangunan, ada blok & aras) atau KAW (kawasan terbuka). */
+  const [jenisLokasi, setJenisLokasi] = useState<'BGN' | 'KAW'>('BGN');
 
   const handleProcessKewpa7File = async (file: File) => {
     setIsExtractingKewpa7(true);
@@ -161,6 +136,8 @@ export default function DirektoriLokasiSection({
                          editingLocation?.jabatan || currentUser?.dept || '');
 
         const segments = parseKodLokasi(d.kodLokasi || '');
+        const jenisChat = jenisKodLokasi(d.kodLokasi || '');
+        if (jenisChat) setJenisLokasi(jenisChat);
         const extractedOfficers: PegawaiBertanggungjawab[] = Array.isArray(d.pegawaiBertanggungjawabList)
           ? d.pegawaiBertanggungjawabList
           : [];
@@ -176,10 +153,10 @@ export default function DirektoriLokasiSection({
           ...prev,
           nama: d.lokasi || '',
           kodRuang: d.kodLokasi || segments.kodRuang,
-          bangunan: segments.bangunan || prev.bangunan || '',
-          aras: segments.aras || prev.aras || '',
+          bangunan: jenisChat === 'KAW' ? '' : segments.bangunan || prev.bangunan || '',
+          aras: jenisChat === 'KAW' ? '' : segments.aras || prev.aras || '',
           jabatan: mappedDept,
-          kategoriRuang: deriveKategoriRuang(d.lokasi || '') as LocationInfo['kategoriRuang'],
+          kategoriRuang: deriveKategoriRuang(d.lokasi || '', jenisChat) as LocationInfo['kategoriRuang'],
           // KEW.PA-7 tanpa pegawai yang sepadan tidak mengosongkan penyelia sedia ada.
           ...(matchedOfficers.length
             ? {
@@ -272,6 +249,7 @@ export default function DirektoriLokasiSection({
     }
     resetKewpa7Extraction();
     setEditingLocation(null);
+    setJenisLokasi('BGN');
     setFormData({
       kodRuang: '',
       nama: '',
@@ -293,6 +271,7 @@ export default function DirektoriLokasiSection({
     }
     setEditingLocation(loc);
     setFormData({ ...loc });
+    setJenisLokasi(jenisKodLokasi(loc.kodRuang) || 'BGN');
     resetKewpa7Extraction();
     setShowAddEditModal(true);
   };
@@ -340,8 +319,13 @@ export default function DirektoriLokasiSection({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.kodRuang || !formData.nama || !formData.bangunan || !formData.aras) {
-      alert('Sila lengkapkan Kod Ruang, Nama Lokasi, Bangunan/Blok dan Aras/Tingkat.');
+    const kawasan = jenisLokasi === 'KAW';
+    if (!formData.kodRuang || !formData.nama) {
+      alert('Sila lengkapkan Kod Lokasi KEW.PA-7 dan Nama Lokasi.');
+      return;
+    }
+    if (!kawasan && (!formData.bangunan || !formData.aras)) {
+      alert('Sila lengkapkan Bangunan/Blok dan Aras/Tingkat bagi lokasi bangunan (BGN).');
       return;
     }
 
@@ -357,12 +341,17 @@ export default function DirektoriLokasiSection({
       pegawaiBertanggungjawabList: pegawaiList,
     };
 
+    const kategoriRuang = deriveKategoriRuang(formData.nama || '', jenisLokasi) as LocationInfo['kategoriRuang'];
+
     if (editingLocation) {
       const updated: LocationInfo = {
         ...editingLocation,
         ...(formData as LocationInfo),
         ...officerFields,
-        kategoriRuang: deriveKategoriRuang(formData.nama) as LocationInfo['kategoriRuang'],
+        // Kawasan terbuka tiada blok/aras.
+        bangunan: kawasan ? '' : formData.bangunan || '',
+        aras: kawasan ? '' : formData.aras || '',
+        kategoriRuang,
       };
       // `undefined` = tiada KEW.PA-7 baharu; `[]` = KEW.PA-7 baharu tanpa aset (kosongkan).
       onUpdateLocation(updated, extractedAssets ?? undefined);
@@ -372,9 +361,9 @@ export default function DirektoriLokasiSection({
         kodRuang: formData.kodRuang,
         nama: formData.nama,
         jabatan: formData.jabatan || 'JTMK',
-        kategoriRuang: deriveKategoriRuang(formData.nama) as LocationInfo['kategoriRuang'],
-        bangunan: formData.bangunan,
-        aras: formData.aras,
+        kategoriRuang,
+        bangunan: kawasan ? '' : formData.bangunan || '',
+        aras: kawasan ? '' : formData.aras || '',
         ...officerFields,
         // Bilangan aset diambil daripada KEW.PA-7 (jadual assets), bukan daripada borang ini.
         anggaranAset: 0,
@@ -871,9 +860,15 @@ export default function DirektoriLokasiSection({
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
                               <Building className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span className="group-hover:text-slate-700">{loc.bangunan}</span>
-                              <span className="text-slate-300">&bull;</span>
-                              <span className="font-medium text-slate-600">{loc.aras}</span>
+                              <span className="group-hover:text-slate-700">
+                                {loc.bangunan || 'Luar Bangunan'}
+                              </span>
+                              {loc.aras ? (
+                                <>
+                                  <span className="text-slate-300">&bull;</span>
+                                  <span className="font-medium text-slate-600">{loc.aras}</span>
+                                </>
+                              ) : null}
                             </div>
                           </button>
                         </td>
@@ -1121,7 +1116,39 @@ export default function DirektoriLokasiSection({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Jenis Lokasi *</label>
+                  <select
+                    value={jenisLokasi}
+                    onChange={(e) => {
+                      const jenis = e.target.value as 'BGN' | 'KAW';
+                      setJenisLokasi(jenis);
+                      setFormData((prev) => ({
+                        ...prev,
+                        // Tukar jenis = tukar kategori dalam kod lokasi.
+                        kodRuang: prev.kodRuang
+                          ? prev.kodRuang.replace(/\/\s*(BGN|KAW)\s*\//i, ` / ${jenis} / `)
+                          : prev.kodRuang,
+                        bangunan: jenis === 'KAW' ? '' : prev.bangunan,
+                        aras: jenis === 'KAW' ? '' : prev.aras,
+                        kategoriRuang:
+                          jenis === 'KAW'
+                            ? 'Luar Bangunan'
+                            : deriveKategoriRuang(prev.nama || '') as LocationInfo['kategoriRuang'],
+                      }));
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none bg-white font-medium"
+                  >
+                    <option value="BGN">Bangunan (BGN) — ada blok &amp; aras</option>
+                    <option value="KAW">Luar Bangunan (KAW) — tiada blok &amp; aras</option>
+                  </select>
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    KEW.PA-7: <code>130101 / BGN / JKM1 / 01 / B09</code> atau{' '}
+                    <code>130101 / KAW / 01</code>
+                  </span>
+                </div>
+
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Kod Lokasi KEW.PA-7 *</label>
                   <input
@@ -1131,13 +1158,16 @@ export default function DirektoriLokasiSection({
                     onChange={(e) => {
                       const raw = e.target.value;
                       const segments = parseKodLokasi(raw);
+                      const jenisChat = jenisKodLokasi(raw);
+                      if (jenisChat) setJenisLokasi(jenisChat);
                       setFormData((prev) =>
                         raw.includes('/')
                           ? {
                               ...prev,
                               kodRuang: raw,
-                              bangunan: segments.bangunan || prev.bangunan,
-                              aras: segments.aras || prev.aras,
+                              bangunan: segments.bangunan || (jenisChat === 'KAW' ? '' : prev.bangunan),
+                              aras: segments.aras || (jenisChat === 'KAW' ? '' : prev.aras),
+                              ...(jenisChat === 'KAW' ? { kategoriRuang: 'Luar Bangunan' as const } : {}),
                             }
                           : { ...prev, kodRuang: raw }
                       );
@@ -1146,7 +1176,9 @@ export default function DirektoriLokasiSection({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Segmen: kod ruang / kategori / bangunan / aras / bilik. Bangunan &amp; Aras diisi automatik.
+                    {jenisLokasi === 'KAW'
+                      ? 'Segmen: kod ruang / KAW / kod kawasan.'
+                      : 'Segmen: kod ruang / kategori / bangunan / aras / bilik. Bangunan & Aras diisi automatik.'}
                   </span>
                 </div>
 
@@ -1181,44 +1213,50 @@ export default function DirektoriLokasiSection({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Bangunan / Blok *</label>
-                  <input
-                    type="text"
-                    required
-                    list="senarai-bangunan-kampus"
-                    value={formData.bangunan || ''}
-                    onChange={(e) => setFormData({ ...formData, bangunan: e.target.value })}
-                    placeholder="cth: JKM1"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
-                  />
-                  <datalist id="senarai-bangunan-kampus">
-                    {registeredBuildings.map((building) => (
-                      <option key={building.id} value={building.nama} />
-                    ))}
-                  </datalist>
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Pilih bangunan berdaftar (ditanda pada Peta Bangunan) atau taip nama baharu.
-                  </span>
+              {jenisLokasi === 'KAW' ? (
+                <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
+                  <strong>Luar Bangunan (KAW)</strong> — tiada Bangunan/Blok dan tiada Aras. Rekod ini
+                  dikumpulkan di bawah <code>Luar Bangunan (KAW)</code> untuk tujuan peta &amp; laporan.
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Bangunan / Blok *</label>
+                    <input
+                      type="text"
+                      required
+                      list="senarai-bangunan-kampus"
+                      value={formData.bangunan || ''}
+                      onChange={(e) => setFormData({ ...formData, bangunan: e.target.value })}
+                      placeholder="cth: JKM1"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono focus:border-amber-500 focus:outline-none"
+                    />
+                    <datalist id="senarai-bangunan-kampus">
+                      {registeredBuildings.map((building) => (
+                        <option key={building.id} value={building.nama} />
+                      ))}
+                    </datalist>
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                      Pilih bangunan berdaftar (ditanda pada Peta Bangunan) atau taip nama baharu.
+                    </span>
+                  </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Aras / Tingkat *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.aras || ''}
-                    onChange={(e) => setFormData({ ...formData, aras: e.target.value })}
-                    placeholder="cth: Aras 1"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Bangunan &amp; aras diambil daripada kod ruang KEW.PA-7.
-                  </span>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Aras / Tingkat *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.aras || ''}
+                      onChange={(e) => setFormData({ ...formData, aras: e.target.value })}
+                      placeholder="cth: Aras 1"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                      Bangunan &amp; aras diambil daripada kod ruang KEW.PA-7.
+                    </span>
+                  </div>
                 </div>
-              </div>
-
+              )}
               <div className="pt-2 border-t border-slate-100">
                 <h4 className="font-bold text-slate-800 mb-2">Maklumat Pegawai Penjaga Ruang</h4>
 

@@ -44,14 +44,8 @@ export const ROLE_LABELS: SystemRole[] = SYSTEM_ROLES.map((role) => role.label);
 /** Jawatan hakiki — pilihan semasa pendaftaran pegawai. */
 export const JAWATAN_ROLES: RoleMeta[] = SYSTEM_ROLES.filter((role) => role.kategori === 'JAWATAN');
 
-/** Lantikan bertempoh — diberi melalui menu Peranan & Lantikan. */
-export const LANTIKAN_ROLES: RoleMeta[] = SYSTEM_ROLES.filter((role) => role.kategori === 'LANTIKAN');
-
 /** Label jawatan sahaja (KJ/KU, KP, PA, PPAJ/PPAU, PL). */
 export const ROLE_LABELS_JAWATAN: SystemRole[] = JAWATAN_ROLES.map((role) => role.label);
-
-/** Pilihan jawatan semasa pendaftaran (PP & Pentadbir Sistem dikecualikan). */
-export const REGISTRATION_ROLES: SystemRole[] = [...ROLE_LABELS_JAWATAN];
 
 /**
  * Label paparan bagi pegawai yang didaftarkan **tanpa jawatan**.

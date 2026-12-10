@@ -1,24 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { 
-  SlidersHorizontal, 
-  Save, 
-  RotateCcw, 
-  Download, 
-  Upload, 
-  ShieldCheck, 
-  Calendar, 
-  Building2, 
-  Database, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Lock,
-  Layers,
-  FileText,
-  Clock,
-  Image as ImageIcon,
-  Loader2,
-  Trash2
-} from 'lucide-react';
+import { SlidersHorizontal, Save, RotateCcw, Download, Upload, ShieldCheck, Calendar, Building2, Database, AlertTriangle, CheckCircle2, Lock, Clock, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react';
 import { SystemSettings, UserSession, RoleAssignment, SessionYear } from '@/lib/types';
 import { dataApi, storageFileUrl } from '@/lib/dataApi';
 import { deriveManageScope } from '@/lib/manageScope';

@@ -1,3 +1,5 @@
+import { normalisasiKodLokasi } from './kodLokasi.ts';
+
 export interface Kewpa7Officer {
   id: string;
   nama: string;
@@ -185,7 +187,7 @@ export function parseKewpa7Officers(lines: string[]): Kewpa7Officer[] {
     const segments = line.split(/nama\s*[:.]\s*/i).slice(1);
     if (!segments.length) return;
 
-    segments.forEach((segment) => {
+    segments.forEach((segment, segmentIndex) => {
       const [namePart, jawatanPart] = segment.split(/jawatan\s*[:.]\s*/i);
       const entry = parseOfficerEntry(namePart);
       if (!entry) return;
@@ -193,9 +195,14 @@ export function parseKewpa7Officers(lines: string[]): Kewpa7Officer[] {
       if (jawatanPart) {
         entry.jawatan = cleanOfficerValue(jawatanPart);
       } else {
+        // Borang dua lajur mencetak `Nama : A Nama : B` lalu `Jawatan : X Jawatan : Y`.
+        // Jawatan mesti diambil mengikut lajur (indeks) yang sama, bukan lajur pertama.
         const next = lines[index + 1] ?? '';
-        const jawatanMatch = next.match(/^\s*jawatan\s*[:.]\s*(.+)$/i);
-        if (jawatanMatch) entry.jawatan = cleanOfficerValue(jawatanMatch[1]);
+        const jawatanSegments = /^\s*jawatan\s*[:.]/i.test(next)
+          ? next.split(/jawatan\s*[:.]\s*/i).slice(1)
+          : [];
+        const jawatan = jawatanSegments[segmentIndex] ?? '';
+        if (jawatan) entry.jawatan = cleanOfficerValue(jawatan);
       }
 
       push(entry);
@@ -249,23 +256,29 @@ export function parseKewpa7Text(text: string): Kewpa7Extracted | null {
 
   /**
    * Sambung nilai yang terpotong oleh baris baharu, cth.
-   * `Kod Lokasi : 130101 / BGN / JKM1 / 01 /` + `B04`.
+   * `Kod Lokasi : 130101 / BGN / JKM1 / 01 /` + `B04`
+   * `Kod Lokasi : 130101 / KAW` + `01`
    */
   const joinContinuation = (value: string, index: number): string => {
     let result = value;
 
     for (let look = index + 1; look <= index + 3 && look < segments.length; look += 1) {
       const next = segments[look].replace(FIELD_PREFIX_RE, '').trim();
-      if (!next || next.length > 12 || /[:|=]/.test(next)) break;
+      if (!next || next.length > 24 || /[:|=]/.test(next)) break;
 
-      // Kod KEW.PA-7 mempunyai 5 segmen; 4 segmen + token bilik (`B04`) = terpotong.
       const parts = result.split('/').map((part) => part.trim());
+      const kategori = (parts[1] ?? '').toUpperCase();
+
       const continuesCode =
         /[/|]$/.test(result) ||
+        // KAW: kod kawasan ialah segmen ketiga (`130101 / KAW` + `01`).
+        (kategori === 'KAW' && parts.length === 2) ||
+        // BGN: 4 segmen + token bilik (`B04`) = terpotong.
         (parts.length === 4 && /^[A-Z]{1,3}\d{1,4}$/i.test(next));
 
       if (!continuesCode) break;
-      result = `${result} ${next}`;
+      // Pastikan segmen baharu dipisahkan dengan '/' (kod KEW.PA-7 sentiasa bertindih '/').
+      result = /[/|]$/.test(result) ? `${result} ${next}` : `${result} / ${next}`;
     }
 
     return result.replace(/\s+/g, ' ').trim();
@@ -308,25 +321,77 @@ export function parseKewpa7Text(text: string): Kewpa7Extracted | null {
   };
 
   const codePattern = /\b[A-Z]{2,}(?:\/[A-Z0-9.-]{1,}){2,}\b/g;
+  const REGISTRATION_CODE_RE = /\b[A-Z]{2,}(?:\/[A-Z0-9.-]{1,}){2,}\b/;
+  const TARIKH_RE = /\b\d{2}\/\d{2}\/\d{4}\b/;
+  const TARIKH_RE_G = /\b\d{2}\/\d{2}\/\d{4}\b/g;
   const statusPattern = /\b(Baik|Rosak|Usang|Hilang|Tidak Digunakan)\b/i;
+
+  /** Baris tetap borang (tajuk medan, blok tandatangan, nota) — bukan keterangan aset. */
+  const FORM_NOISE_RE =
+    /^(?:i{1,3}|iv|[a-c])[).]\s|^(kew\.?\s?pa-?\s?\d+|politeknik\b|senarai aset alih|bahagian\b|lokasi\b|kod lokasi\b|bil\b|tarikh\b|tandatangan\b|nama\b|jawatan\b|nota\b|\(?[ab]\)?\s*(disediakan|disahkan)|\.{3,})/i;
+
+  /** Baris yang telah dipakai sebagai sambungan keterangan — tidak dipakai dua kali. */
+  const usedAsKeterangan = new Set<number>();
+
+  /**
+   * Borang sebenar mencetak baris aset dalam sel tinggi: pdf.js meletakkan keterangan panjang
+   * dan tarikh penempatan pada baris berikutnya. Baris sambungan tidak mengandungi kod
+   * pendaftaran dan bukan baris tetap borang.
+   */
+  const isKeteranganLine = (
+    candidate: string | undefined,
+    lineIndex: number,
+    maxLength = 90
+  ): boolean => {
+    if (!candidate || usedAsKeterangan.has(lineIndex)) return false;
+    if (candidate.length > maxLength) return false;
+    if (REGISTRATION_CODE_RE.test(candidate)) return false;
+    if (FORM_NOISE_RE.test(candidate)) return false;
+    return /[a-zA-Z]{2}/.test(candidate);
+  };
 
   const assets: Kewpa7Asset[] = [];
 
-  lines.forEach((line) => {
+  lines.forEach((line, index) => {
     const codes = line.match(codePattern);
     if (!codes?.length) return;
 
     const noSiri = codes[0];
     const status = line.match(statusPattern)?.[0] ?? 'Baik';
-    const date = line.match(/\b\d{2}\/\d{2}\/\d{4}\b/)?.[0] ?? '';
+    let date = line.match(TARIKH_RE)?.[0] ?? '';
 
-    const keterangan = line
+    let keterangan = line
       .replace(noSiri, ' ')
-      .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, ' ')
+      .replace(TARIKH_RE_G, ' ')
       .replace(statusPattern, ' ')
       .replace(/^\s*\d+[.)]?\s*/, '')
       .replace(/\s+/g, ' ')
       .trim();
+    const adaKeteranganSendiri = Boolean(keterangan);
+
+    // Bentuk baris bergantung pada pengekstrak PDF:
+    //   pdf.js  : `1. KOD keterangan` + `sambungan tarikh`  (keterangan & tarikh berasingan)
+    //   pdfplumber/teks rata: `keterangan` + `1. KOD tarikh` + `sambungan`
+    // Baris di atas diambil hanya jika baris ini tiada keterangan sendiri.
+    if (!keterangan) {
+      const above = isKeteranganLine(lines[index - 1], index - 1) ? lines[index - 1] : '';
+      if (above) keterangan = above;
+    }
+
+    // Baris sambungan di bawah: melengkapkan keterangan dan/atau tarikh penempatan.
+    // Tarikh pada baris berikutnya sentiasa milik baris ini; jika tiada tarikh, baris
+    // hanya disambung apabila baris ini belum mempunyai keterangan sendiri.
+    const nextIndex = index + 1;
+    const nextLine = lines[nextIndex];
+    const tarikhBarisSeterusnya = nextLine?.match(TARIKH_RE)?.[0] ?? '';
+    const sambungBarisSeterusnya = Boolean(tarikhBarisSeterusnya) || !adaKeteranganSendiri;
+
+    if (sambungBarisSeterusnya && isKeteranganLine(nextLine, nextIndex, 120)) {
+      usedAsKeterangan.add(nextIndex);
+      if (!date) date = tarikhBarisSeterusnya;
+      const nextText = nextLine.replace(TARIKH_RE_G, ' ').replace(/\s+/g, ' ').trim();
+      if (nextText) keterangan = `${keterangan} ${nextText}`.replace(/\s+/g, ' ').trim();
+    }
 
     assets.push({
       bil: assets.length + 1,
@@ -342,7 +407,7 @@ export function parseKewpa7Text(text: string): Kewpa7Extracted | null {
   const extent = {
     // `Bahagian` pada borang = Jabatan/Unit pemilik aset.
     bahagian: findValue(['Bahagian', 'Jabatan / Unit', 'Jabatan/Unit', 'Jabatan', 'Unit']) || '',
-    kodLokasi: findValue(['Kod Lokasi']) || '',
+    kodLokasi: normalisasiKodLokasi(findValue(['Kod Lokasi'])),
   };
   const lokasi = findValue(['Lokasi', 'Bangunan', 'Tempat']);
 

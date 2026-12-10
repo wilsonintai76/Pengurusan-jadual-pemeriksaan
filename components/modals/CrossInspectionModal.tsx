@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, ArrowLeftRight, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { X, ArrowLeftRight, CheckCircle2 } from 'lucide-react';
 import { useCrossPairs, useDepartments } from '@/lib/useReferenceData';
 
 interface CrossInspectionModalProps {

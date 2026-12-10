@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { deriveKategoriRuang, formatAras, parseKodLokasi } from './kodLokasi';
+import {
+  deriveKategoriRuang,
+  formatAras,
+  jenisKodLokasi,
+  parseKodLokasi,
+} from './kodLokasi';
 
 describe('parseKodLokasi', () => {
   it('memecahkan kod KEW.PA-7 penuh', () => {
@@ -30,6 +35,39 @@ describe('parseKodLokasi', () => {
     });
     expect(parseKodLokasi('')).toMatchObject({ kodRuang: '', bangunan: '', aras: '' });
   });
+
+  it('kawasan terbuka (KAW) tiada bangunan/aras — segmen ketiga ialah kod kawasan', () => {
+    expect(parseKodLokasi('130101 / KAW / 01')).toEqual({
+      kodRuang: '130101',
+      kategoriKod: 'KAW',
+      bangunan: '',
+      aras: '',
+      bilik: '01',
+    });
+    expect(parseKodLokasi('130101/KAW/RUMAH PENGARAH')).toMatchObject({
+      bangunan: '',
+      aras: '',
+      bilik: 'RUMAH PENGARAH',
+    });
+  });
+
+  it('kod bangunan tidak standard: bilik mengambil semua segmen selepas aras', () => {
+    expect(parseKodLokasi('130101 / BGN / D3/1 / 01 / PEJABAT UPS')).toMatchObject({
+      bangunan: 'D3',
+      aras: 'Aras 1',
+      bilik: '01 / PEJABAT UPS',
+    });
+  });
+});
+
+describe('jenisKodLokasi', () => {
+  it('mengenal pasti bangunan dan kawasan', () => {
+    expect(jenisKodLokasi('130101 / BGN / JKM1 / 01 / B09')).toBe('BGN');
+    expect(jenisKodLokasi('130101 / KAW / 01')).toBe('KAW');
+    expect(jenisKodLokasi('130101/KAW/JSKK')).toBe('KAW');
+    expect(jenisKodLokasi('130101')).toBe('');
+    expect(jenisKodLokasi('')).toBe('');
+  });
 });
 
 describe('formatAras', () => {
@@ -57,5 +95,10 @@ describe('deriveKategoriRuang', () => {
     expect(deriveKategoriRuang('Studio Multimedia')).toBe('Studio');
     expect(deriveKategoriRuang('Pusat Sumber')).toBe('Pusat Sumber');
     expect(deriveKategoriRuang('Pejabat Am')).toBe('Pejabat Pentadbiran');
+  });
+
+  it('luar bangunan dikategorikan daripada jenis kod, bukan nama', () => {
+    expect(deriveKategoriRuang('Tempat Parking Kenderaan Rasmi', 'KAW')).toBe('Luar Bangunan');
+    expect(deriveKategoriRuang('BENGKEL HI-TECH', 'BGN')).toBe('Bengkel Teknikal');
   });
 });

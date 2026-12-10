@@ -31,7 +31,6 @@ interface SidebarNavProps {
   isAdmin?: boolean;
   /** Hadkan menu kepada tab ini sahaja (cth. PELAWAT). */
   allowedTabs?: string[];
-  onOpenPbacModal?: () => void;
   onOpenLogin?: () => void;
   onOpenUserProfile?: () => void;
 }
@@ -46,7 +45,6 @@ export default function SidebarNav({
   tahunSesi,
   isAdmin = false,
   allowedTabs,
-  onOpenPbacModal,
   onOpenLogin,
   onOpenUserProfile,
 }: SidebarNavProps) {

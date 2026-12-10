@@ -218,18 +218,6 @@ function toOfficerPayload(user: UserSession) {
   };
 }
 
-function toSchedule(row: InspectionSchedule): InspectionSchedule {
-  if (!row.kewpa11DocKey) return row;
-
-  return {
-    ...row,
-    kewpa11Doc: {
-      name: 'KEW.PA-11 (Cloudflare R2)',
-      url: `${API_BASE_URL}/api/storage/file/${encodeURIComponent(row.kewpa11DocKey)}`,
-    },
-  };
-}
-
 export const dataApi = {
   departments: {
     list: () => apiFetch<DepartmentInfo[]>('/api/departments'),
@@ -482,13 +470,13 @@ export const dataApi = {
   schedules: {
     list: async () => {
       const rows = await apiFetch<InspectionSchedule[]>('/api/schedules');
-      return rows.map(toSchedule);
+      return rows;
     },    create: async (schedule: Partial<InspectionSchedule>) => {
       const row = await apiFetch<InspectionSchedule>('/api/schedules', {
         method: 'POST',
         body: JSON.stringify(schedule),
       });
-      return toSchedule(row);
+      return row;
     },
     /** Asrama/kamsis: satu jadual bagi setiap kumpulan blok + aras. */
     createKumpulan: async (schedule: Partial<InspectionSchedule>) => {
@@ -496,7 +484,7 @@ export const dataApi = {
         method: 'POST',
         body: JSON.stringify(schedule),
       });
-      return rows.map(toSchedule);
+      return rows;
     },
     update: async (id: string, schedule: Partial<InspectionSchedule>) => {
       const row = await apiFetch<InspectionSchedule>(
@@ -506,7 +494,7 @@ export const dataApi = {
           body: JSON.stringify(schedule),
         }
       );
-      return toSchedule(row);
+      return row;
     },
     /** Tuntut slot pemeriksa — disahkan oleh PBAC pada pelayan (lantikan + konflik). */
     claim: async (id: string, slot: 1 | 2) => {
@@ -517,7 +505,7 @@ export const dataApi = {
           body: JSON.stringify({ slot }),
         }
       );
-      return toSchedule(row);
+      return row;
     },
     remove: (id: string) =>
       apiFetch<null>(`/api/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),

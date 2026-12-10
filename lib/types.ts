@@ -5,11 +5,6 @@ export type AssetCategory =
   | 'Harta Modal Sahaja'
   | 'Aset Alih Bernilai Rendah Sahaja';
 
-export interface Kewpa11Doc {
-  name: string;
-  url: string;
-}
-
 export type KodStatusAset = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 
 /** Bilangan aset bagi setiap status fizikal KEW.PA-11. */
@@ -122,7 +117,6 @@ export interface InspectionSchedule {
   penjagaSenarai?: Array<{ nama: string; telefon: string; emel?: string }>;
   status: InspectionStatus;
   catatan?: string;
-  kewpa11Doc?: Kewpa11Doc;
   /** R2 object key returned by the Cloudflare Worker API. */
   kewpa11DocKey?: string;
   laporanPraJkpak?: LaporanPraJkpak;
@@ -434,7 +428,16 @@ export interface LocationInfo {
   kodRuang: string;
   nama: string;
   jabatan: string;
-  kategoriRuang: 'Makmal Komputer' | 'Bengkel Teknikal' | 'Bilik Kuliah' | 'Bilik Pelayan' | 'Stor & Arkib' | 'Pejabat Pentadbiran' | 'Studio' | 'Pusat Sumber';
+  kategoriRuang:
+    | 'Makmal Komputer'
+    | 'Bengkel Teknikal'
+    | 'Bilik Kuliah'
+    | 'Bilik Pelayan'
+    | 'Stor & Arkib'
+    | 'Pejabat Pentadbiran'
+    | 'Studio'
+    | 'Pusat Sumber'
+    | 'Luar Bangunan';
   bangunan: string;
   aras: string;
   /** Asrama: kunci blok+aras bilik ini (cth. `130101/BGN/ALA/01`); jadual dijana per kumpulan. */
@@ -502,15 +505,6 @@ export interface PbacAuditLog {
   reason?: string;
   notes: string;
   timestamp: string;
-}
-
-export interface BorangKewpaInfo {
-  code: string;
-  title: string;
-  pekelilingBab: string;
-  description: string;
-  purpose: string;
-  status: string;
 }
 
 export interface Kewpa7AssetItem {

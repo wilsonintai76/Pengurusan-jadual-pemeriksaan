@@ -1,15 +1,5 @@
 import React from 'react';
-import { 
-  BookOpen, 
-  ShieldCheck, 
-  Wrench, 
-  Recycle, 
-  ArrowLeftRight, 
-  FileCheck, 
-  AlertCircle,
-  FileText,
-  CalendarCheck
-} from 'lucide-react';
+import { BookOpen, ShieldCheck, Wrench, Recycle, ArrowLeftRight } from 'lucide-react';
 
 export default function PekelilingSection() {
   return (

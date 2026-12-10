@@ -116,6 +116,43 @@ export async function ensureBuildingId(
   return id;
 }
 
+/** Bangunan pseudo bagi luar bangunan (`130101 / KAW / 01`) — tiada blok sebenar. */
+export const KAWASAN_BUILDING_ID = 'BGN-KAW';
+export const KAWASAN_BUILDING_NAMA = 'Luar Bangunan (KAW)';
+export const KAWASAN_ROOM_CATEGORY = 'Luar Bangunan';
+
+/** `130101 / KAW / 01` ialah luar bangunan, bukan ruang dalam bangunan. */
+export function isKodKawasan(kodRuang: string | null | undefined): boolean {
+  const kategori = String(kodRuang ?? '')
+    .split('/')
+    .map((part) => part.trim())[1]
+    ?.toUpperCase();
+  return kategori === 'KAW';
+}
+
+/**
+ * `locations.building_id` NOT NULL, jadi luar bangunan dikumpulkan di bawah satu
+ * bangunan pseudo — bukan mencipta bangunan palsu bernama `01`, `JSKK`, dsb.
+ */
+export async function ensureKawasanBuildingId(db: DB): Promise<string> {
+  const existing = await firstId(
+    db,
+    'SELECT id FROM buildings WHERE id = ? LIMIT 1',
+    KAWASAN_BUILDING_ID
+  );
+  if (existing) return existing;
+
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon)
+       VALUES (?, 'KAW', ?, 'Zon Lain')`
+    )
+    .bind(KAWASAN_BUILDING_ID, KAWASAN_BUILDING_NAMA)
+    .run();
+
+  return KAWASAN_BUILDING_ID;
+}
+
 export interface OfficerInput {
   id?: string | null;
   nama?: string | null;

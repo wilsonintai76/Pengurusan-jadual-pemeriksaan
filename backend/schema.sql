@@ -783,7 +783,9 @@ INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon) VALUES
 ('BGN-PENT', 'BGN-ADM', 'Bangunan Pentadbiran Utama & UAP', 'Zon Pentadbiran'),
 ('BGN-PSA', 'BGN-LIB', 'Kompleks Perpustakaan POLIKU', 'Zon Pusat Sumber'),
 ('BGN-HEP', 'BGN-STU', 'Pusat Aktiviti Pelajar', 'Zon Pelajar'),
-('BGN-STOR', 'BGN-STR', 'Gudang Stor Pusat Pelupusan', 'Zon Logistik');
+('BGN-STOR', 'BGN-STR', 'Gudang Stor Pusat Pelupusan', 'Zon Logistik'),
+-- Luar bangunan (`130101 / KAW / xx`) tiada blok sebenar.
+('BGN-KAW', 'KAW', 'Luar Bangunan (KAW)', 'Zon Lain');
 
 -- 3. Room Categories
 INSERT OR IGNORE INTO room_categories (id, nama) VALUES
@@ -794,7 +796,8 @@ INSERT OR IGNORE INTO room_categories (id, nama) VALUES
 ('STOR_ARKIB', 'Stor & Arkib'),
 ('STUDIO', 'Studio'),
 ('PUSAT_SUMBER', 'Pusat Sumber'),
-('PEJABAT', 'Pejabat Pentadbiran');
+('PEJABAT', 'Pejabat Pentadbiran'),
+('LUAR_BANGUNAN', 'Luar Bangunan');
 
 -- 4. Inspection Statuses
 INSERT OR IGNORE INTO inspection_statuses (id, nama, warna_kod) VALUES

@@ -177,8 +177,8 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 
-// Mount Sub-routes for Hono RPC End-to-End Type Safety
-const routes = app
+// Mount Sub-routes
+app
   .route('/api/auth', authRoute)
   .route('/api/roles', rolesRoute)
   .route('/api/role-assignments', roleAssignmentsRoute)
@@ -195,9 +195,6 @@ const routes = app
   .route('/api/settings', settingsRoute)
   .route('/api/storage', storageRoute)
   .route('/api/ai', aiRoute);
-
-// EXPORT Hono RPC Type Definition for Frontend Type-Safe Consumption
-export type AppType = typeof routes;
 
 /**
  * Cron Trigger harian: imbasan lantikan yang akan luput dalam 60 hari atau

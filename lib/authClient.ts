@@ -75,15 +75,6 @@ export function setAuthToken(token: string | null): void {
 }
 
 /** Profil pengguna yang disimpan bagi sesi tab ini (dikosongkan apabila tab ditutup). */
-export function getSavedUser(): UserSession | null {
-  try {
-    const raw = sessionStore()?.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as UserSession) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function saveUser(user: UserSession | null): void {
   try {
     const store = sessionStore();
@@ -104,10 +95,6 @@ export function authHeaders(): Record<string, string> {
 export function clearSession(): void {
   setAuthToken(null);
   saveUser(null);
-}
-
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof AuthApiError && error.status === 401;
 }
 
 interface AuthUserRow {

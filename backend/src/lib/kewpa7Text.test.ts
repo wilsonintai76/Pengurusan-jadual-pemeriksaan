@@ -40,7 +40,7 @@ const PLAIN_TEXT = [
   'KEW.PA-7  SENARAI ASET ALIH',
   'Bahagian: JKM',
   'Lokasi: Bengkel Mesin',
-  'Kod Lokasi: JKM/BGN',
+  'Kod Lokasi: 130101 / BGN / JKM1 / 01 / B02',
   'Pegawai Bertanggungjawab: Ahmad bin Ali - PPAJ',
   '1  KPT/PKS/H/07/13  Mesin Larik CNC  12/03/2024  Baik',
   '2  KPT/PKS/H/07/14  Kompresor Udara  15/03/2024  Rosak',
@@ -52,7 +52,7 @@ const MARKDOWN_TABLE = [
   '',
   '**Jabatan**: JKM',
   '',
-  '**Kod Lokasi**: JKM/BGN',
+  '**Kod Lokasi**: 130101 / BGN / JKM1 / 01 / B02',
   '',
   '| Bil | No. Siri Pendaftaran | Keterangan Aset | Tarikh | Status |',
   '| --- | --- | --- | --- | --- |',
@@ -67,7 +67,7 @@ describe('parseKewpa7Text', () => {
     expect(result).not.toBeNull();
     expect(result?.bahagian).toBe('JKM');
     expect(result?.lokasi).toBe('Bengkel Mesin');
-    expect(result?.kodLokasi).toBe('JKM/BGN');
+    expect(result?.kodLokasi).toBe('130101 / BGN / JKM1 / 01 / B02');
     expect(result?.senaraiAset).toHaveLength(3);
     expect(result?.senaraiAset[0]).toEqual({
       bil: 1,
@@ -84,7 +84,7 @@ describe('parseKewpa7Text', () => {
 
     expect(result).not.toBeNull();
     expect(result?.bahagian).toBe('JKM');
-    expect(result?.kodLokasi).toBe('JKM/BGN');
+    expect(result?.kodLokasi).toBe('130101 / BGN / JKM1 / 01 / B02');
     expect(result?.senaraiAset).toHaveLength(2);
     expect(result?.senaraiAset[0].noSiriPendaftaran).toBe('KPT/PKS/H/07/13');
     expect(result?.senaraiAset[0].keteranganAset).toBe('Mesin Larik CNC');
@@ -160,7 +160,8 @@ describe('parseKewpa7Text — kod lokasi terpotong', () => {
       ['Lokasi : BENGKEL AUTOMOTIF', 'Kod Lokasi : 130101 / BGN / JKM1 / 01', 'B04', ASSET].join('\n')
     );
 
-    expect(result?.kodLokasi).toBe('130101 / BGN / JKM1 / 01 B04');
+    // `130101 / BGN / JKM1 / 01` + `B04` → kod mesti dipisah dengan '/'.
+    expect(result?.kodLokasi).toBe('130101 / BGN / JKM1 / 01 / B04');
   });
 
   it('tidak menyambung perkataan biasa selepas kod lengkap', () => {
@@ -169,6 +170,38 @@ describe('parseKewpa7Text — kod lokasi terpotong', () => {
     );
 
     expect(result?.kodLokasi).toBe('130101 / BGN / JKM1 / 01 / B04');
+  });
+});
+
+describe('parseKewpa7Text — luar bangunan (KAW)', () => {
+  const ASSET = '1. KPT/PKS/R/80/33 BEKALAN KUASA 18/01/2017';
+
+  it('mengekstrak kod KAW tiga segmen (tiada blok/aras)', () => {
+    const result = parseKewpa7Text(
+      [
+        'Bahagian : PENTADBIRAN',
+        'Lokasi : KUARTERS KELAS C',
+        'Kod Lokasi : 130101 / KAW / RUMAH PENGARAH',
+        ASSET,
+      ].join('\n')
+    );
+
+    expect(result?.lokasi).toBe('KUARTERS KELAS C');
+    expect(result?.kodLokasi).toBe('130101 / KAW / RUMAH PENGARAH');
+  });
+
+  it('menyambung kod KAW yang terpotong pada baris berikutnya', () => {
+    const result = parseKewpa7Text(
+      ['Lokasi : Tempat Parking Kenderaan Rasmi', 'Kod Lokasi : 130101 / KAW', '01', ASSET].join('\n')
+    );
+
+    expect(result?.kodLokasi).toBe('130101 / KAW / 01');
+  });
+
+  it('kod BGN tidak ditukar menjadi KAW dan sebaliknya', () => {
+    expect(
+      parseKewpa7Text(['Kod Lokasi : 130101 / BGN / ALA / 01 / B01', ASSET].join('\n'))?.kodLokasi
+    ).toBe('130101 / BGN / ALA / 01 / B01');
   });
 });
 
@@ -318,5 +351,281 @@ describe('parseKewpa7Officers', () => {
 
   it('memulangkan senarai kosong apabila tiada pegawai dinyatakan', () => {
     expect(parseKewpa7Officers(['Senarai Aset', 'KPT/PKS/H/07/13 Mesin Larik'])).toEqual([]);
+  });
+});
+
+/**
+ * Teks verbatim daripada `sample/pop_act_search_HI_Location_pa.pdf` (Luar Bangunan / KAW)
+ * selepas pengekstrakan PDF. Keterangan aset dicetak dalam sel tinggi: bahagian pertama di
+ * atas baris kod, sambungan `(S/N: …)` di bawah.
+ */
+const PDF_KAW = [
+  'KEW.PA-7',
+  'Politeknik Kuching Sarawak',
+  'SENARAI ASET ALIH',
+  'Bahagian : UNIT PENTADBIRAN',
+  'Lokasi : Tempat Parking Kenderaan Rasmi',
+  'Kod Lokasi : 130101 / KAW / 01',
+  'Tarikh',
+  'Bil No Siri Pendaftaran Keterangan Aset',
+  'Penempatan',
+  'KERETA / MPV',
+  '1. KPT/PKS/H/14/17 27/06/2024',
+  'CR - V 2.OL I - VTEC ( A ) (S/N: PMHRM2830FD702314)',
+  'KERETA / VAN',
+  '2. KPT/PKS/H/14/7 27/06/2024',
+  'VAN/TOYOTA HIACE WINDOW VAN 2.7 (P) (S/N: PN1JX02PX 04006486)',
+  'KERETA / KERETA',
+  '3. KPT/PKS/H/24/17 26/10/2026',
+  'VAN GOLDEN DRAGON (S/N: PPXGA86VRPJ000292)',
+  'BAS / BAS 40 PENUMPANG',
+  '4. KPT/PKS/H/00/2 27/06/2024',
+  'AKIJRKA (S/N: AKIJRK - 10427)',
+  'BAS / BAS 40 PENUMPANG',
+  '5. KPT/PKS/H/05/33 27/06/2024',
+  'HINO , AKIJRKA (S/N: AKIJRK - 12238)',
+  'BAS / BAS 40 PENUMPANG',
+  '6. KPT/PKS/H/20/1 27/06/2024',
+  'SKS COACHBUILDERS SDN BHD (S/N: PNSKS138300H19304)',
+  'BAS / BAS 25 PENUMPANG',
+  '7. KPT/PKS/H/12/11 27/06/2024',
+  'BAS/COASTER 25 TEMPAT DUDUK/HINO XZU423R-HKMRDI (S/N: JHFYT20HX07001911)',
+  'LORI/TRAK / LORI 3 TON',
+  '8. KPT/PKS/H/05/32 27/06/2024',
+  'HICOM LORI, MTB50DX (S/N: PML60CL2R6P012125)',
+  '(a) Disediakan oleh : (b) Disahkan oleh :',
+  '.............................................................. ..............................................................',
+  'Tandatangan Tandatangan',
+  'Nama :Wilson Bin Intai Nama :YAYAH BIN MOHAMAD OSMAN',
+  'Jawatan:PPPT Jawatan:PEMANDU KENDERAAN',
+  'Tarikh :10-December-2026 Tarikh :',
+].join('\n');
+
+const PDF_BGN_HALAMAN_1 = [
+  'KEW.PA-7',
+  'Politeknik Kuching Sarawak',
+  'SENARAI ASET ALIH',
+  'Bahagian : UNIT KAMSIS',
+  'Lokasi : Asrama Lelaki Blok A Aras 1 Bilik 01',
+  'Kod Lokasi : 130101 / BGN / ALA / 01 / B01',
+  'Tarikh',
+  'Bil No Siri Pendaftaran Keterangan Aset',
+  'Penempatan',
+  '1. KPT/PKS/I/07/390 MEJA / MEJA MESYUARAT PENDEK 25/02/2014',
+  '2. KPT/PKS/I/07/391 MEJA / MEJA MESYUARAT PENDEK 25/02/2014',
+  '3. KPT/PKS/R/26/401 ALMARI / ALMARI PAKAIAN (WARDROBE) 26/02/2026',
+  '4. KPT/PKS/R/26/402 ALMARI / ALMARI PAKAIAN (WARDROBE) 26/02/2026',
+  '5. KPT/PKS/R/26/101 KELENGKAPAN TIDUR / KATIL SINGLE 16/03/2026',
+  '6. KPT/PKS/R/26/102 KELENGKAPAN TIDUR / KATIL SINGLE 16/03/2026',
+  '(a) Disediakan oleh : (b) Disahkan oleh :',
+  'Nama :Wilson Bin Intai Nama :AWANG ZULHANNAN BIN HJ. AWANG MOHAMAD',
+  'Jawatan:PPPT Jawatan:PENYELIA ASRAMA',
+].join('\n');
+
+const PDF_BGN_HALAMAN_2 = [
+  'KEW.PA-7',
+  'Politeknik Kuching Sarawak',
+  'SENARAI ASET ALIH',
+  'Bahagian : UNIT KAMSIS',
+  'Lokasi : Asrama Lelaki Blok A Aras 1 Bilik 02',
+  'Kod Lokasi : 130101 / BGN / ALA / 01 / B02',
+  'Tarikh',
+  'Bil No Siri Pendaftaran Keterangan Aset',
+  'Penempatan',
+  '1. KPT/PKS/I/07/388 MEJA / MEJA MESYUARAT PENDEK 25/02/2014',
+  '2. KPT/PKS/I/07/389 MEJA / MEJA MESYUARAT PENDEK 25/02/2014',
+  '3. KPT/PKS/R/26/403 ALMARI / ALMARI PAKAIAN (WARDROBE) 03/03/2026',
+  '4. KPT/PKS/R/26/404 ALMARI / ALMARI PAKAIAN (WARDROBE) 03/03/2026',
+  'KELENGKAPAN TIDUR / KATIL',
+  '5. KPT/PKS/I/11/279 01/03/2024',
+  'Katil Bujang (kayu)',
+  '6. KPT/PKS/R/26/103 KELENGKAPAN TIDUR / KATIL SINGLE 16/03/2026',
+  '(a) Disediakan oleh : (b) Disahkan oleh :',
+  'Nama :Wilson Bin Intai Nama :AWANG ZULHANNAN BIN HJ. AWANG MOHAMAD',
+  'Jawatan:PPPT Jawatan:PENYELIA ASRAMA',
+].join('\n');
+
+describe('parseKewpa7Text — borang KAW sebenar (PDF contoh)', () => {
+  const result = parseKewpa7Text(PDF_KAW);
+
+  it('mengambil kod tiga segmen dan tidak mencipta blok/aras', () => {
+    expect(result?.kodLokasi).toBe('130101 / KAW / 01');
+    expect(result?.lokasi).toBe('Tempat Parking Kenderaan Rasmi');
+    expect(result?.bahagian).toBe('UNIT PENTADBIRAN');
+  });
+
+  it('mengekstrak kesemua lapan aset', () => {
+    expect(result?.senaraiAset).toHaveLength(8);
+    expect(result?.senaraiAset.map((aset) => aset.noSiriPendaftaran)).toEqual([
+      'KPT/PKS/H/14/17',
+      'KPT/PKS/H/14/7',
+      'KPT/PKS/H/24/17',
+      'KPT/PKS/H/00/2',
+      'KPT/PKS/H/05/33',
+      'KPT/PKS/H/20/1',
+      'KPT/PKS/H/12/11',
+      'KPT/PKS/H/05/32',
+    ]);
+    expect(result?.senaraiAset[6].tarikhPenempatan).toBe('27/06/2024');
+  });
+
+  it('menggabungkan keterangan yang terbelah atas dan bawah baris kod', () => {
+    expect(result?.senaraiAset[0].keteranganAset).toBe(
+      'KERETA / MPV CR - V 2.OL I - VTEC ( A ) (S/N: PMHRM2830FD702314)'
+    );
+    expect(result?.senaraiAset[7].keteranganAset).toBe(
+      'LORI/TRAK / LORI 3 TON HICOM LORI, MTB50DX (S/N: PML60CL2R6P012125)'
+    );
+    expect(result?.senaraiAset.map((aset) => aset.keteranganAset)).not.toContain('Aset alih');
+  });
+
+  it('memadankan setiap lajur Nama dengan Jawatan yang betul', () => {
+    expect(result?.pegawaiBertanggungjawabList).toEqual([
+      { id: 'OFF-1', nama: 'YAYAH BIN MOHAMAD OSMAN', jawatan: 'PEMANDU KENDERAAN' },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+    ]);
+  });
+});
+
+describe('parseKewpa7Multi — borang BGN sebenar (PDF contoh)', () => {
+  const hasil = parseKewpa7Multi([PDF_BGN_HALAMAN_1, PDF_BGN_HALAMAN_2]);
+
+  it('memisahkan dua bilik asrama mengikut kod BGN', () => {
+    expect(hasil.map((lokasi) => lokasi.kodLokasi)).toEqual([
+      '130101 / BGN / ALA / 01 / B01',
+      '130101 / BGN / ALA / 01 / B02',
+    ]);
+    expect(hasil.map((lokasi) => lokasi.lokasi)).toEqual([
+      'Asrama Lelaki Blok A Aras 1 Bilik 01',
+      'Asrama Lelaki Blok A Aras 1 Bilik 02',
+    ]);
+  });
+
+  it('mengekalkan keterangan baris tunggal dan baris berkembar', () => {
+    expect(hasil[0].senaraiAset).toHaveLength(6);
+    expect(hasil[1].senaraiAset).toHaveLength(6);
+    expect(hasil[1].senaraiAset[0].keteranganAset).toBe('MEJA / MEJA MESYUARAT PENDEK');
+    expect(hasil[1].senaraiAset[4].keteranganAset).toBe(
+      'KELENGKAPAN TIDUR / KATIL Katil Bujang (kayu)'
+    );
+  });
+
+  it('tidak mengambil tajuk medan atau tanda tangan sebagai keterangan', () => {
+    const keterangan = hasil.flatMap((lokasi) => lokasi.senaraiAset.map((a) => a.keteranganAset));
+    expect(keterangan.every((teks) => !/tandatangan|disediakan|keterangan aset|penempatan/i.test(teks))).toBe(true);
+  });
+
+  it('mendahulukan pegawai "Disahkan oleh" sebagai pegawai utama', () => {
+    expect(hasil[0].pegawaiBertanggungjawabList).toEqual([
+      { id: 'OFF-1', nama: 'AWANG ZULHANNAN BIN HJ. AWANG MOHAMAD', jawatan: 'PENYELIA ASRAMA' },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+    ]);
+  });
+});
+
+/**
+ * Teks verbatim daripada pdf.js (`unpdf`), iaitu pengekstrak yang digunakan oleh Worker.
+ * Susun aturnya berbeza daripada teks rata: baris aset dipecah kepada dua baris dan blok
+ * tandatangan tercetak satu lajur.
+ */
+const PDF_KAW_PDFJS = `
+Bahagian : UNIT PENTADBIRAN
+Lokasi : Tempat Parking Kenderaan Rasmi
+Kod Lokasi : 130101 / KAW / 01
+Bil No Siri Pendaftaran Keterangan Aset Tarikh
+Penempatan
+1. KPT/PKS/H/14/17 KERETA / MPV
+CR - V 2.OL I - VTEC ( A ) (S/N: PMHRM2830FD702314) 27/06/2024
+2. KPT/PKS/H/14/7 KERETA / VAN
+VAN/TOYOTA HIACE WINDOW VAN 2.7 (P) (S/N: PN1JX02PX 04006486) 27/06/2024
+3. KPT/PKS/H/24/17 KERETA / KERETA
+VAN GOLDEN DRAGON (S/N: PPXGA86VRPJ000292) 26/10/2026
+4. KPT/PKS/H/00/2 BAS / BAS 40 PENUMPANG
+AKIJRKA (S/N: AKIJRK - 10427) 27/06/2024
+5. KPT/PKS/H/05/33 BAS / BAS 40 PENUMPANG
+HINO , AKIJRKA (S/N: AKIJRK - 12238) 27/06/2024
+6. KPT/PKS/H/20/1 BAS / BAS 40 PENUMPANG
+SKS COACHBUILDERS SDN BHD (S/N: PNSKS138300H19304) 27/06/2024
+7. KPT/PKS/H/12/11 BAS / BAS 25 PENUMPANG
+BAS/COASTER 25 TEMPAT DUDUK/HINO XZU423R-HKMRDI (S/N: JHFYT20HX07001911) 27/06/2024
+8. KPT/PKS/H/05/32 LORI/TRAK / LORI 3 TON
+HICOM LORI, MTB50DX (S/N: PML60CL2R6P012125) 27/06/2024
+(a) Disediakan oleh :
+..............................................................
+Tandatangan
+Nama : Wilson Bin Intai
+Jawatan : PPPT
+Tarikh : 10-December-2026
+(b) Disahkan oleh :
+..............................................................
+Tandatangan
+Nama : YAYAH BIN MOHAMAD OSMAN
+Jawatan : PEMANDU KENDERAAN
+Tarikh :`;
+
+const PDF_BGN_PDFJS_HALAMAN_2 = `
+Bahagian : UNIT KAMSIS
+Lokasi : Asrama Lelaki Blok A Aras 1 Bilik 02
+Kod Lokasi : 130101 / BGN / ALA / 01 / B02
+Bil No Siri Pendaftaran Keterangan Aset Tarikh
+Penempatan
+1. KPT/PKS/I/07/388 MEJA / MEJA MESYUARAT PENDEK 25/02/2014
+2. KPT/PKS/I/07/389 MEJA / MEJA MESYUARAT PENDEK 25/02/2014
+3. KPT/PKS/R/26/403 ALMARI / ALMARI PAKAIAN (WARDROBE) 03/03/2026
+4. KPT/PKS/R/26/404 ALMARI / ALMARI PAKAIAN (WARDROBE) 03/03/2026
+5. KPT/PKS/I/11/279 KELENGKAPAN TIDUR / KATIL
+Katil Bujang (kayu) 01/03/2024
+6. KPT/PKS/R/26/103 KELENGKAPAN TIDUR / KATIL SINGLE 16/03/2026
+(a) Disediakan oleh :`;
+
+describe('parseKewpa7Text — susun atur pdf.js (baris aset dua baris)', () => {
+  const result = parseKewpa7Text(PDF_KAW_PDFJS);
+
+  it('mengambil tarikh penempatan daripada baris sambungan', () => {
+    expect(result?.senaraiAset).toHaveLength(8);
+    expect(result?.senaraiAset.every((aset) => aset.tarikhPenempatan)).toBe(true);
+    expect(result?.senaraiAset[0].tarikhPenempatan).toBe('27/06/2024');
+    expect(result?.senaraiAset[7].tarikhPenempatan).toBe('27/06/2024');
+  });
+
+  it('menggabungkan keterangan dua baris menjadi satu', () => {
+    expect(result?.senaraiAset[0].keteranganAset).toBe(
+      'KERETA / MPV CR - V 2.OL I - VTEC ( A ) (S/N: PMHRM2830FD702314)'
+    );
+    expect(result?.senaraiAset[6].keteranganAset).toBe(
+      'BAS / BAS 25 PENUMPANG BAS/COASTER 25 TEMPAT DUDUK/HINO XZU423R-HKMRDI (S/N: JHFYT20HX07001911)'
+    );
+  });
+
+  it('membaca blok tandatangan satu lajur tanpa menggabungkan jawatan', () => {
+    expect(result?.pegawaiBertanggungjawabList).toEqual([
+      { id: 'OFF-1', nama: 'YAYAH BIN MOHAMAD OSMAN', jawatan: 'PEMANDU KENDERAAN' },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+    ]);
+  });
+
+  it('tidak menyambung tajuk medan atau nota sebagai keterangan', () => {
+    expect(result?.senaraiAset.map((aset) => aset.keteranganAset)).not.toContain('Aset alih');
+    expect(
+      (result?.senaraiAset ?? []).every(
+        (aset) => !/penempatan|tandatangan|nota/i.test(aset.keteranganAset)
+      )
+    ).toBe(true);
+  });
+});
+
+describe('parseKewpa7Text — baris keterangan bergantung pada baris berikutnya', () => {
+  const result = parseKewpa7Text(PDF_BGN_PDFJS_HALAMAN_2);
+
+  it('menyambung keterangan dan tarikh yang tercicir pada baris aset', () => {
+    expect(result?.senaraiAset[4]).toEqual({
+      bil: 5,
+      noSiriPendaftaran: 'KPT/PKS/I/11/279',
+      keteranganAset: 'KELENGKAPAN TIDUR / KATIL Katil Bujang (kayu)',
+      tarikhPenempatan: '01/03/2024',
+      statusFizikal: 'Baik',
+    });
+    expect(result?.senaraiAset[5].keteranganAset).toBe('KELENGKAPAN TIDUR / KATIL SINGLE');
+    expect(result?.senaraiAset[5].tarikhPenempatan).toBe('16/03/2026');
   });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, ShieldCheck, CheckCircle2, Lock, ShieldAlert } from 'lucide-react';
+import { X, ShieldCheck } from 'lucide-react';
 
 interface PbacMatrixModalProps {
   onClose: () => void;

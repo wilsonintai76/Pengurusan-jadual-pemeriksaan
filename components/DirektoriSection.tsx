@@ -1,30 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { 
-  Users, 
-  Search, 
-  Plus, 
-  Edit3, 
-  Trash2, 
-  Eye, 
-  CheckCircle2, 
-  AlertTriangle, 
-  X, 
-  Building2, 
-  ShieldCheck, 
-  ArrowLeftRight, 
-  Download, 
-  Phone, 
-  Mail, 
-  FileSpreadsheet, 
-  Filter, 
-  ArrowUpDown, 
-  SlidersHorizontal, 
-  Clock, 
-  Briefcase,
-  BadgeCheck,
-  Copy,
-  KeyRound
-} from 'lucide-react';
+import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, Briefcase, BadgeCheck, Copy, KeyRound } from 'lucide-react';
 import { useDepartments } from '@/lib/useReferenceData';
 import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment, RoleScopeType } from '@/lib/types';
 import type { AccessPermission, IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
@@ -104,7 +79,6 @@ interface DirektoriSectionProps {
   /** Senarai jabatan & lokasi untuk pengurusan lantikan (sub-tab). */
   departments?: DepartmentInfo[];
   locations?: LocationInfo[];
-  onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
   /** Dipanggil selepas lantikan berubah supaya App memuat semula data. */
   onRolesChanged?: () => void;
 }
@@ -184,7 +158,6 @@ export default function DirektoriSection({
   jabatanDiurus = [],
   departments: departmentsProp,
   locations = [],
-  onShowToast,
   onRolesChanged,
 }: DirektoriSectionProps) {
   /** PPAJ/PPAU boleh urus pegawai jabatan sendiri (daftar/kemaskini sahaja). */
@@ -915,7 +888,7 @@ export default function DirektoriSection({
       {/* 3. Jadual Direktori — peranan ditanda terus dalam borang pegawai */}
       <div className="flex border-b border-slate-200">
         <button
-          className="px-5 py-3 text-xs sm:text-sm font-bold border-b-2 border-slate-900 text-slate-950 font-extrabold transition flex items-center gap-2"
+          className="px-5 py-3 text-xs sm:text-sm border-b-2 border-slate-900 text-slate-950 font-extrabold transition flex items-center gap-2"
         >
           <Users className="w-4 h-4" />
           <span>Jadual Direktori Pegawai (CRUD)</span>
@@ -924,7 +897,6 @@ export default function DirektoriSection({
           </span>
         </button>
       </div>
-
 
       {activeSubTab === 'crudTable' && (
         <div className="space-y-4">

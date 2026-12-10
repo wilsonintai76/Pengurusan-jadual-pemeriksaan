@@ -5,7 +5,7 @@ Sistem pengurusan dan audit fizikal aset alih kerajaan (KEW.PA) berpandukan Peke
 ## Seni Bina Sistem (Architecture)
 
 - **Frontend**: React 19 (Vite SPA) dengan Tailwind CSS, Leaflet & OpenStreetMap, Lucide Icons
-- **Backend Framework**: [Hono](https://hono.dev) + End-to-end type safety Hono RPC
+- **Backend Framework**: [Hono](https://hono.dev) (laluan REST `/api/*`)
 - **Database**: Cloudflare D1 (Serverless SQLite, schema normalized to **3NF**)
 - **State & Session Cache**: Cloudflare KV (`KV`)
 - **Document & Media Storage**: Cloudflare R2 (`R2_BUCKET`)
@@ -30,15 +30,63 @@ Medan `source` pada respons menunjukkan lapisan yang digunakan, contoh
 
 **Pegawai Bertanggungjawab** bagi setiap lokasi dipilih daripada **Direktori Pegawai** (julat ikut jabatan, jawatan diisi automatik) dan boleh dibiarkan kosong sehingga lantikan Penyelia Lokasi bagi ruang tersebut ditetapkan dalam Direktori Pegawai. Lokasi tanpa pegawai dipaparkan sebagai *Belum Dilantik*.
 
+#### Pengekstrakan kod lokasi (KAW vs BGN)
+
+Kod lokasi mempunyai dua bentuk, jadi pengekstrakan **tidak mengandaikan lima segmen**.
+[`backend/src/lib/kodLokasi.ts`](backend/src/lib/kodLokasi.ts) menormalkan & mengesahkan kod
+sebelum ia sampai ke borang:
+
+| Bentuk | Contoh | Peraturan pengesahan |
+| --- | --- | --- |
+| **BGN** (bangunan) | `130101 / BGN / ALA / 01 / B01` | perlu `blok / aras / bilik`; segmen tambahan (cth. blok `D3/1`) dikekalkan |
+| **KAW** (Luar Bangunan) | `130101 / KAW / 01`, `130101 / KAW / RUMAH PENGARAH` | satu segmen kawasan; **tiada** blok/aras |
+
+- Kod mesti bermula dengan kod negeri/daerah/cawangan **6 digit** diikuti `BGN` atau `KAW`.
+- Kod yang terpotong pada baris baharu disambung (cth. `130101 / KAW` + `01`, dan
+  `… / JKM1 / 01` + `B04` → `… / JKM1 / 01 / B04`).
+- Medan lain yang tersambung selepas kod (`Bahagian:`, `Tarikh:`, …) dipotong.
+- Kod tidak sah (cth. `JKM/BGN`, `130101 / KAW` tanpa kod kawasan) dipulangkan sebagai `''`
+  dan muncul dalam `missingFields` — pentadbir mengisi sendiri, bukan menyimpan kod yang diteka.
+- Prompt AI menyatakan kedua-dua bentuk dan melarang menukar `KAW` menjadi `BGN` (atau sebaliknya).
+
+#### Susun atur borang sebenar (baris aset & blok tandatangan)
+
+pdf.js (Worker) dan teks rata/`pdfplumber` menyusun baris secara berbeza, jadi heuristik
+mengendalikan kedua-dua susunan:
+
+| Keadaan | Contoh daripada borang | Peraturan |
+| --- | --- | --- |
+| Baris aset berpecah dua | `1. KPT/PKS/H/14/17 KERETA / MPV` + `CR - V 2.0L … (S/N: …) 27/06/2024` | tarikh penempatan dan sambungan keterangan diambil daripada baris berikutnya |
+| Keterangan di atas baris kod | `KELENGKAPAN TIDUR / KATIL` + `5. KPT/PKS/I/11/279 01/03/2024` | baris di atas dipakai hanya jika baris kod tiada keterangan sendiri |
+| Blok tandatangan dua lajur | `Nama : A Nama : B` + `Jawatan : X Jawatan : Y` | jawatan dipadankan mengikut lajur (indeks), bukan lajur pertama |
+| Blok tandatangan satu lajur | `Nama : A` / `Jawatan : X` (berulang untuk pegawai kedua) | setiap pasangan Nama/Jawatan dibaca berturutan |
+
+Baris tetap borang (tajuk medan, `Tandatangan`, `Nota`, `(a) Disediakan oleh`, `(b) Disahkan oleh`,
+titik-titik tandatangan) dikecualikan supaya ia tidak menjadi keterangan aset. Pegawai
+**"Disahkan oleh"** (penyelia lokasi) didahulukan dalam `pegawaiBertanggungjawabList`.
+
 ### Borang & jadual lokasi (`Direktori Lokasi`)
 
 Kod ruang sebenarnya ialah **kod lokasi KEW.PA-7** penuh (`130101 / BGN / JKM1 / 01 / B09`) dan disimpan sedemikian dalam `locations.kod_ruang` (kunci unik). [`lib/kodLokasi.ts`](lib/kodLokasi.ts) memecahkan segmennya: kod ruang / kategori / **bangunan** / **aras** / bilik.
 
+Kod lokasi mempunyai **dua bentuk** — borang menyediakan pemilih **Jenis Lokasi**:
+
+| Jenis | Bentuk kod | Segmen | Bangunan | Aras |
+| --- | --- | --- | --- | --- |
+| **BGN** (Bangunan) | `130101 / BGN / JKM1 / 01 / B09` | 5 | `JKM1` | `Aras 1` |
+| **KAW** (Luar Bangunan) | `130101 / KAW / 01` | 3 | — (tiada) | — (tiada) |
+
+Bagi `KAW`, segmen ketiga ialah **kod kawasan**, bukan blok. Luar bangunan disimpan tanpa
+bangunan/aras dan dikumpulkan di bawah bangunan pseudo `BGN-KAW` — **Luar Bangunan (KAW)** —
+supaya `locations.building_id` (NOT NULL) kekal sah tanpa mencipta bangunan palsu seperti `01` atau `JSKK`.
+Kategori ruangnya `Luar Bangunan` (`LUAR_BANGUNAN`).
+
 | Medan | Sumber |
-|---|---|
+| --- | --- |
+| Jenis Lokasi | **BGN** atau **KAW**; dikesan automatik daripada kod, boleh ditukar (kod dikemas kini) |
 | Kod Lokasi KEW.PA-7 | Teks penuh; menampal kod penuh mengisi Bangunan (`JKM1`) dan Aras (`01` → `Aras 1`) automatik |
 | Nama Lokasi | Daripada KEW.PA-7 atau taip manual |
-| Bangunan / Blok, Aras / Tingkat | Satu-satunya medan fizikal yang disunting — kategori ruang **tidak** ditanya |
+| Bangunan / Blok, Aras / Tingkat | Satu-satunya medan fizikal yang disunting — disembunyikan untuk `KAW`; kategori ruang **tidak** ditanya |
 | Pegawai Penjaga | Dropdown **Direktori Pegawai**; jawatan/emel/telefon baca-sahaja. Menyimpan ruang turut mencipta/menyelaraskan lantikan `PENYELIA_LOKASI` (skop `LOCATION`) |
 | Bilangan aset | Baca-sahaja — `COUNT(assets)` bagi lokasi |
 | Status pemeriksaan | Baca-sahaja — ditetapkan oleh jadual pemeriksaan |
@@ -69,7 +117,7 @@ Struktur `AI.toMarkdown()` ialah `# nama.pdf` → `## Metadata` → `## Contents
 baris metadata (`- PDFFormatVersion=…`) ditapis sebelum penghuraian.
 
 | Medan KEW.PA-7 | Medan borang |
-|---|---|
+| --- | --- |
 | `Bahagian :` | Bahagian (Jabatan / Unit) |
 | `Lokasi :` | Lokasi |
 | `Kod Lokasi :` | Kod Lokasi KEW.PA-7 |
@@ -77,7 +125,7 @@ baris metadata (`- PDFFormatVersion=…`) ditapis sebelum penghuraian.
 Di borang muat naik:
 
 | Keadaan | Tingkah laku |
-|---|---|
+| --- | --- |
 | Nama ada dalam Direktori Pegawai | Dipadankan automatik (id, jawatan, emel, telefon) |
 | Nama tiada dalam direktori | Ditanda **`NEW:<nama>`** — dipaparkan sebagai *"akan didaftarkan sebagai pengguna"* |
 | Menyimpan borang | Pegawai `NEW:` **didaftarkan automatik** (`POST /api/officers`) dengan nama pengguna & kata laluan sementara, kemudian dijadikan Penyelia Lokasi ruang itu |
@@ -101,7 +149,7 @@ Pentadbir Sistem memuat naik **imej peta kampus** (tangkapan satelit PNG/JPG/WEB
 Di **Direktori Lokasi → Peta Bangunan**, bangunan/blok ditanda terus pada imej itu:
 
 | Alat | Kegunaan |
-|---|---|
+| --- | --- |
 | **Pin** | Klik pada imej untuk meletakkan pin bangunan |
 | **Kotak** | Seret pada imej untuk melukis kotak sempadan bangunan |
 
@@ -128,7 +176,7 @@ membaca aksara dengan betul). Mengemas kini ruang dibuat melalui butang pensel
 **Pegawai dilantik** disegerakkan **dua hala** dengan Direktori Pegawai — pilih yang mana-mana dahulu, kedua-duanya akan konsisten:
 
 | Tindakan | Kesan |
-|---|---|
+| --- | --- |
 | Daftar/kemaskini lokasi → pilih Pegawai Penjaga | Lantikan `PENYELIA_LOKASI` (skop `LOCATION`) dicipta; penjaga lama yang diganti **ditamatkan** (`[Diganti]`) |
 | Tambah lantikan `PENYELIA_LOKASI` di Peranan & Lantikan | `v_locations_full` memaparkan pegawai itu sebagai **Pegawai Penjaga Ruang** |
 | Tukar penjaga berulang kali | Idempoten — tiada lantikan bertindih |
@@ -155,7 +203,7 @@ dan **tidak boleh** memaparkan peranan yang tiada lantikan aktif:
 ### Peranan & skop jabatan
 
 | Tindakan | Pentadbir Sistem | KJ/KU, PPAJ/PPAU | Penyelia Lokasi |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Daftar lokasi baharu | Semua jabatan | Jabatan sendiri sahaja | Tidak (`403 DEPARTMENT_FORBIDDEN`) |
 | Kemaskini lokasi (termasuk penjaga & aset KEW.PA-7) | Semua jabatan | Jabatan sendiri sahaja | **Ruang yang diselia sahaja** |
 | Padam lokasi | Ya | Tidak | Tidak |
@@ -187,7 +235,7 @@ PPAJ/PPAU mengemas kini ruang dengan memuat naik KEW.PA-7 baharu. `POST /api/loc
 **upsert** berdasarkan `kod_ruang` (dinormalkan: huruf besar, ruang diabaikan):
 
 | Keadaan | Tingkah laku |
-|---|---|
+| --- | --- |
 | Kod belum wujud | Cipta ruang baharu |
 | Kod sudah wujud | **Kemaskini** ruang itu — `id` dikekalkan, nama/bangunan/aras/jabatan **ditimpa** |
 | Senarai aset | **Diganti sepenuhnya** (`PUT /api/locations/:id/assets`, padam + tulis semula) |
@@ -252,7 +300,7 @@ Peranan **tidak** disimpan sebagai atribut tetap pengguna. Satu pegawai boleh me
 peranan serentak, setiap satu dengan skop dan tempoh sendiri (`role_assignments`).
 
 | Jadual | Kandungan |
-|---|---|
+| --- | --- |
 | `roles` + `role_category` | Kamus peranan dua dimensi: **JAWATAN** — `KETUA_JABATAN`, `KETUA_PROGRAM`, `PEGAWAI_ASET`, `PENOLONG_PEGAWAI_ASET`, `PENYELIA_LOKASI`, `PENSYARAH`; **LANTIKAN** — `PEMERIKSA` (24 bulan), `PENTADBIR_SISTEM`, `PELAWAT` (pengurusan tertinggi, baca-sahaja global) |
 | `role_assignments` | Satu baris per lantikan: `officer_id`, `role_id`, `scope_type` (`GLOBAL`/`DEPARTMENT`/`LOCATION`), `scope_id`, `valid_from`, `valid_to`, `status` |
 | `inspection_cycles` | Kitaran pemeriksaan dengan `mode` (`SEHALA` / `TIMBAL_BALIK`) dan `snapshot_at` |
@@ -275,7 +323,7 @@ peranan serentak, setiap satu dengan skop dan tempoh sendiri (`role_assignments`
 ### Endpoint
 
 | Laluan | Kebenaran |
-|---|---|
+| --- | --- |
 | `GET /api/roles` | Awam |
 | `GET /api/role-assignments?officerId=\|email=\|roleId=\|status=` | Awam |
 | `POST /api/role-assignments` | Perlu token + peranan `PENTADBIR_SISTEM` |
@@ -300,7 +348,7 @@ boleh diaudit — satu sumber untuk UI dan semakan pada Worker:
   (GLOBAL / JABATAN / LOKASI) dan kebenaran berserta peranan punca (`melalui`).
 
 | Laluan | Kebenaran |
-|---|---|
+| --- | --- |
 | `GET /api/officers/:id/access` | Perlu token; Pentadbir Sistem, PPAJ/PPAU jabatan berkenaan, atau pegawai itu sendiri |
 
 UI: **Direktori Pegawai → Lihat Profil Lengkap → Capaian Berkesan (PBAC)** memaparkan skop dan
@@ -315,7 +363,7 @@ lantikan bakal luput (≤ 60 hari).
 PPAJ/PPAU hanya memilih **ruang jabatan sendiri** dan **Siri 1/2/3**. Medan lain diurus oleh pihak lain:
 
 | Perkara | Siapa yang isi | Nota |
-|---|---|---|
+| --- | --- | --- |
 | Ruang + Siri | PPAJ/PPAU (atau Pentadbir Sistem) | `POST /api/schedules` menerima `{ lokasiId, siri, catatan? }` sahaja |
 | Tarikh mula/tamat | **Penyelia Lokasi** ruang itu (atau pentadbir) | Lalai = bulan siri dalam takwim; `PUT /api/schedules/:id` disekat `403 DATE_FORBIDDEN` bagi peranan lain dan `400 OUT_OF_SIRI_WINDOW` jika tarikh keluar julat siri |
 | Pegawai pemeriksa | **Pemeriksa sendiri** (self-assign) | Slot `pemeriksa1_id`/`pemeriksa2_id` kekal `NULL` sehingga `POST /api/schedules/:id/claim`. Status jadual bertukar ke **Sedang Dijalankan** hanya apabila **kedua-dua** slot dituntut. |
@@ -372,7 +420,7 @@ Migrasi `backend/migrations/2026-10-30-schedule-siri.sql` (dijalankan automatik 
 ### Peraturan pelaksanaan
 
 | Tindakan | Syarat (disemak pada Worker) |
-|---|---|
+| --- | --- |
 | Tuntut slot pemeriksa (`POST /api/schedules/:id/claim`) | Lantikan `PEMERIKSA` aktif hari ini **dan** meliputi tempoh pemeriksaan |
 | | Bukan Penyelia Lokasi ruang/jabatan itu, bukan Penolong Pegawai Aset jabatan itu, bukan penjaga ruang (KEW.PA-7) |
 | | Mod silang (`enforceCrossInspection`) → jabatan pemeriksa mesti berbeza |
@@ -382,7 +430,7 @@ Migrasi `backend/migrations/2026-10-30-schedule-siri.sql` (dijalankan automatik 
 ### Jawatan vs Lantikan (dua dimensi)
 
 | Dimensi | Maksud | Kardinaliti | Tempoh | Disimpan di |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **Jawatan** | Jawatan hakiki mengikut carta organisasi (HR) | 1 pegawai = **1** | Kekal (`valid_to = NULL`) sehingga ditukar | `officers.peranan` + `role_assignments` |
 | **Lantikan** | Kuasa bertempoh yang diberi oleh Pengelola | 1 pegawai = **0…n** | Ada `valid_from`/`valid_to` | `role_assignments` |
 
@@ -407,7 +455,7 @@ Satu pegawai boleh memegang **lebih daripada satu** peranan serentak. Kesemuanya
 berasingan dalam `role_assignments`; `officers.peranan` hanya menyimpan **jawatan utama** untuk paparan.
 
 | # | Peranan | Kategori | Skop | Tempoh |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | `PENOLONG_PEGAWAI_ASET` | JAWATAN (utama) | `DEPARTMENT` = JTMK | kekal |
 | 2 | `PENYELIA_LOKASI` | JAWATAN | `LOCATION` = MK-01 (satu baris per ruang) | kekal |
 | 3 | `PENYELIA_LOKASI` | JAWATAN | `LOCATION` = MK-02 | kekal |
@@ -467,7 +515,7 @@ daripada D1 (migrasi `2026-11-03-buang-officers-jawatan-peranan.sql`). Peranan h
 `backend/src/lib/roles.ts`:
 
 | Tempat | Cara peranan dibaca |
-|---|---|
+| --- | --- |
 | `GET /api/officers`, `GET /api/auth/me`, log masuk | subkueri `primaryRoleSql('o.id')` → `role` |
 | `requireAuth` | `primaryRoleSql('officers.id')` |
 | Penjaga ruang (`location_custodians`, `v_locations_full.penjagaJawatan`) | nama peranan aktif daripada `roles` |
@@ -481,7 +529,7 @@ Peranan diberi melalui **kotak tanda** dalam dialog pegawai — tab **Peranan & 
 (selari tab **Maklumat**), bukan lagi sub-tab di halaman:
 
 | Peranan | Skop automatik | Syarat tambahan |
-|---|---|---|
+| --- | --- | --- |
 | KJ/KU · KP · PA · PPAJ/PPAU | Jabatan/unit pegawai | — |
 | Penyelia Lokasi (PL) | Ruang (LOCATION) | wajib pilih ruang |
 | Pegawai Pemeriksa (PP) | Global (rakan silang) | wajib tarikh lantikan; tamat lalai 24 bulan |
@@ -496,8 +544,8 @@ Matriks gandingan silang (⇄) kini berada di **Kitaran Pemeriksaan → Mod Peme
 berkod keras. Kitaran Pemeriksaan mempunyai dua sub-tab: *Kitaran & Pelan* (operasi kitaran) dan
 *Mod Pemeriksaan (⇄)* (rujukan gandingan jabatan).
 
-`components/modals/AppointmentModal.tsx` (tambah/perbaharui lantikan lanjutan) masih digunakan untuk
-kes khas seperti pembaharuan berjadual; pilihan skopnya juga dijana daripada polisi peranan.
+`components/DirektoriSection.tsx` (sub-tab **Peranan & Lantikan**) ialah satu-satunya UI pengurusan
+lantikan; pilihan skopnya dijana daripada polisi peranan.
 
 
 ## Kitaran Pemeriksaan (Cycles)
@@ -505,7 +553,7 @@ kes khas seperti pembaharuan berjadual; pilihan skopnya juga dijana daripada pol
 Tab **Kitaran Pemeriksaan** (`components/KitaranSection.tsx`) mengurus kitaran dan kolam penugasan.
 
 | Jadual | Kegunaan |
-|---|---|
+| --- | --- |
 | `inspection_cycles` | Kitaran per sesi: `mode` (`SEHALA`/`TIMBAL_BALIK`), tempoh, status (`DRAF`/`AKTIF`/`SELESAI`), `snapshot_at` |
 | `inspection_assignments` | Kolam: satu baris per `(cycle, location, slot)`; `inspector_id` diisi apabila dituntut |
 | `inspection_cycle_snapshots` | Payload JSON pasangan timbal balik yang dikunci semasa kitaran dimulakan |
@@ -545,7 +593,7 @@ Backfill `officers.peranan → role_assignments`:
 ### Status fizikal aset A–F (KEW.PA-11)
 
 | Kod | Status | Rekod sokongan bila > 0 |
-|---|---|---|
+| --- | --- | --- |
 | A | Sedang Digunakan | **Dikira automatik** = `kuantiti aset ruang − (B+C+D+E+F)`; medan baca-sahaja |
 | B | Tidak Digunakan | Cip sebab piawai (tiada dalam silibus, aset lapuk, melebihi keperluan, ralat perolehan, tidak ekonomik dibaiki) - tiada dokumen |
 | C | Perlu Pembaikan | Toggle **Ada / Tiada laporan kerosakan** (+ no. rujukan jika ada) |
@@ -594,7 +642,7 @@ borang bertandatangan tanpa laporan (`LAPORAN_REQUIRED`) dan menolak laporan tid
 `tarikh_pengesahan`. `evaluateVerification` (`backend/src/lib/verification.ts`) menolak pengesahan jika:
 
 | Kod | Maksud |
-|---|---|
+| --- | --- |
 | `NOT_VERIFIER_APPOINTED` | Tiada lantikan aktif `KETUA_JABATAN`, `PENTADBIR_SISTEM` atau `PEMERIKSA` |
 | `SELF_VERIFICATION` | Pegawai ialah Pemeriksa 1/2 bagi jadual itu |
 | `SUPERVISES_LOCATION` | Penyelia Lokasi bagi ruang/jabatan tersebut |
@@ -607,7 +655,7 @@ Penolakan direkod sebagai `DENY` dalam jejak audit dengan `POL_SEPARATION_OF_DUT
 ### Notifikasi luput lantikan
 
 | Komponen | Peranan |
-|---|---|
+| --- | --- |
 | `tenure_notices` | Notifikasi `LUPUT_60_HARI` / `TAMAT`; unik pada `(assignment_id, jenis)` supaya tidak berulang |
 | Cron Trigger `0 1 * * *` | Handler `scheduled` dalam `backend/src/index.ts` menjalankan `scanTenureNotices` setiap hari (01:00 UTC) |
 | `POST /api/notices/scan` | Imbasan manual oleh pentadbir (butang *Imbas Semula (60 hari)*) |
@@ -627,7 +675,7 @@ kekal sebagai nilai lalai/fallback. Logik tulen berada dalam
 ### Dua faktor
 
 | Ukuran | Formula | Maksud |
-|---|---|---|
+| --- | --- | --- |
 | Aset unit | `A_u` | jumlah aset KEW.PA-7 semua ruang unit |
 | Kumpulan | `G_u = floor(P_u / 2)` | P = pemeriksa aktif (lantikan `PEMERIKSA`); baki ikut polisi `SIMPANAN`/`TIGA` |
 | Beban per kumpulan | `r_u = A_u / G_u` | aset yang perlu diperiksa satu kumpulan (2 pegawai) |
@@ -656,7 +704,7 @@ Sasaran **Q = 375** aset/kumpulan dengan **τ = 15%**, jadi jalur sasaran **318.
 ### Endpoint
 
 | Laluan | Kegunaan |
-|---|---|
+| --- | --- |
 | `GET /api/cycles/:id/params` · `PUT` | Baca/kemas kini `Q`, `τ`, `1.25`, `1.5`, polisi unit ganjil (audit `cycle:params`) |
 | `GET /api/cycles/:id/plan` | Pratonton penuh — **tiada penulisan**: unit, kumpulan, keputusan `W`, agihan, liputan, senarai tidak teragih, cadangan `Q` |
 | `POST /api/cycles/:id/lock` | Kunci pelan berversi: `inspector_groups`, `group_members`, `unit_pairings`, `group_targets`, jadual + slot `DITETAPKAN`, snapshot. Gagal → gulung balik penuh |
@@ -687,7 +735,7 @@ Direktori jabatan mengikut carta organisasi Politeknik. Hanya pemegang `PENTADBI
 `GET /api/departments` kekal terbuka untuk pelawat.
 
 | Laluan | Kebenaran | Nota |
-|---|---|---|
+| --- | --- | --- |
 | `GET /api/departments` | Awam | Senarai + `totalLokasi` + `totalAset` (jumlah aset KEW.PA-7 semua ruang jabatan) |
 | `GET /api/departments/:id/usage` | `PENTADBIR_SISTEM` | Kiraan rujukan (pegawai, lokasi, aset, jadual, statistik kitaran, rekod audit) + `canDelete` — digunakan UI sebelum amaran padam |
 | `POST /api/departments` | `PENTADBIR_SISTEM` | Kod jabatan (2–16 aksara, huruf besar/nombor/sengkang), nama, pasangan silang, KJ, PPA |
@@ -697,7 +745,7 @@ Direktori jabatan mengikut carta organisasi Politeknik. Hanya pemegang `PENTADBI
 **Kesan padam vs edit jabatan** (tiada `CASCADE` ke pegawai/lokasi/jadual):
 
 | Tindakan | Kesan kepada pegawai / lokasi / jadual |
-|---|---|
+| --- | --- |
 | **Padam** (semua rujukan = 0) | Pasangan silang jabatan lain dilepaskan (`cross_partner_id = NULL`), kemudian baris `departments` dipadam. Tiada rekod lain disentuh kerana ia sudah tiada rujukan. |
 | **Padam** (ada rujukan) | Ditolak `409` — mesej menyenaraikan kiraan. UI menyemak `GET /:id/usage` dahulu dan memaparkan amaran penuh. Tiada data berubah. |
 | **Edit nama** | Hanya paparan. `department_id` pada pegawai/lokasi/jadual tidak berubah → semua kekal terikat. |
@@ -812,7 +860,7 @@ Hasil binaan statik dijana di dalam folder `dist/`, manakala `npm run preview` m
 Setiap penerbitan menaikkan nombor binaan secara automatik dan ditandakan sebagai *version* Cloudflare, supaya setiap deploy boleh dikenal pasti dan dipulihkan.
 
 | Perkara | Nilai |
-|---|---|
+| --- | --- |
 | Akaun Cloudflare | `wilson@poliku.edu.my` |
 | Frontend (Workers Static Assets) | https://portal-aset-poliku.wilson-b6f.workers.dev |
 | Backend (Hono Worker) | https://portal-aset-poliku-backend.wilson-b6f.workers.dev |
@@ -852,7 +900,7 @@ Flag tambahan: `node scripts/deploy.mjs --skip-migrate` untuk melangkau migrasi 
 *"Tarikh Sasaran Mesyuarat Pra-JKPAK Bil. 1/{tahun}"*:
 
 | Laluan | Kebenaran | Nota |
-|---|---|---|
+| --- | --- | --- |
 | `GET /api/calendar?tahun=2026` | Awam | Senarai perkara takwim bagi tahun tersebut, tersusun mengikut tarikh |
 | `POST /api/calendar` | `PENTADBIR_SISTEM` | `{ tahun, tarikh, tajuk, kategori, catatan }` |
 | `PUT /api/calendar/:id` | `PENTADBIR_SISTEM` | Kemas kini mana-mana medan |

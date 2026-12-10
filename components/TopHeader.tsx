@@ -1,16 +1,5 @@
-import React, { useState } from 'react';
-import { 
-  Boxes, 
-  RefreshCw, 
-  ChevronRight, 
-  CalendarCheck, 
-  Crosshair, 
-  Plus, 
-  ShieldCheck, 
-  Database,
-  Building2,
-  Calendar
-} from 'lucide-react';
+import { useState } from 'react';
+import { Boxes, RefreshCw, ChevronRight, Crosshair, Plus, Calendar } from 'lucide-react';
 import { UserSession } from '@/lib/types';
 
 interface TopHeaderProps {

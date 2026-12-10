@@ -15,7 +15,7 @@ const VALID_SCOPES: ScopeType[] = ['GLOBAL', 'DEPARTMENT', 'LOCATION'];
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 /**
- * Polisi skop per peranan (selaras `lib/roleScopePolicy.ts` pada klien).
+ * Polisi skop per peranan (dikuatkuasakan pada Worker).
  * Peranan jabatan hanya boleh berskop jabatan; peranan pentadbiran/pemeriksaan boleh
  * memilih global atau berjabatan; Penyelia Lokasi sentiasa per-ruang.
  */

@@ -1,28 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { 
-  FileText, 
-  Upload, 
-  Sparkles, 
-  CheckCircle2, 
-  AlertCircle, 
-  X, 
-  Plus, 
-  Trash2, 
-  Edit3, 
-  Save, 
-  Database, 
-  Building, 
-  UserCheck, 
-  Calendar, 
-  Layers,
-  ArrowRight,
-  RefreshCw,
-  Copy,
-  Users
-} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Upload, Sparkles, CheckCircle2, AlertCircle, X, Plus, Trash2, Edit3, Database, Building, UserCheck, Layers, RefreshCw, Users } from 'lucide-react';
 import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab } from '@/lib/types';
 import { useDepartments, useOfficers } from '@/lib/useReferenceData';
-import { deriveKategoriRuang, parseKodLokasi } from '@/lib/kodLokasi';
+import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
 import { KEWPA7_EXTRACT_URL } from '@/lib/apiConfig';
 import { authHeaders } from '@/lib/authClient';
 import { dataApi, type IssuedCredentials } from '@/lib/dataApi';
@@ -48,7 +28,6 @@ export default function Kewpa7UploadModal({
     initialRecord ? 'review' : 'upload'
   );
   const [dragActive, setDragActive] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [extractProgress, setExtractProgress] = useState(0);
   const [selectedDeptCode, setSelectedDeptCode] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
@@ -214,7 +193,6 @@ export default function Kewpa7UploadModal({
   };
 
   const handleProcessFile = async (file: File) => {
-    setSelectedFile(file);
     setStep('extracting');
     setExtractProgress(20);
 
@@ -447,7 +425,10 @@ export default function Kewpa7UploadModal({
         kodRuang: formData.kodLokasi,
         nama: formData.lokasi,
         jabatan: selectedDeptCode,
-        kategoriRuang: deriveKategoriRuang(formData.lokasi) as LocationInfo['kategoriRuang'],
+        kategoriRuang: deriveKategoriRuang(
+          formData.lokasi,
+          jenisKodLokasi(formData.kodLokasi || '')
+        ) as LocationInfo['kategoriRuang'],
         bangunan: kodSegments.bangunan,
         aras: kodSegments.aras,
         penjaga: primaryOfficerName,

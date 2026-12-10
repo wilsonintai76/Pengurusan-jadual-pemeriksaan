@@ -109,7 +109,7 @@ export const settingsRoute = new Hono<AppEnv>()
         source: kvData ? 'Cloudflare KV (Edge Cache)' : 'System Defaults',
         data: settings,
       });
-    } catch (e: any) {
+    } catch {
       return c.json({ success: true, source: 'Fallback', data: defaultSettings() });
     }
   })

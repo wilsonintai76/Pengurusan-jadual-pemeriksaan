@@ -1,24 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  Building2, 
-  Search, 
-  Download, 
-  ArrowRight, 
-  Layers, 
-  CheckCircle2, 
-  Clock, 
-  ShieldCheck, 
-  UserCheck, 
-  ExternalLink,
-  Table as TableIcon,
-  LayoutGrid,
-  MapPin,
-  TrendingUp,
-  RefreshCw,
-  Plus,
-  Pencil,
-  Trash2
-} from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Building2, Search, Download, ArrowRight, Layers, ShieldCheck, UserCheck, Table as TableIcon, LayoutGrid, MapPin, Plus, Pencil, Trash2 } from 'lucide-react';
 import { DepartmentInfo, InspectionSchedule } from '@/lib/types';
 import { dataApi } from '@/lib/dataApi';
 import DepartmentModal from '@/components/modals/DepartmentModal';

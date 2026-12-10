@@ -1,14 +1,5 @@
 import React from 'react';
-import { 
-  ShieldCheck, 
-  ShieldAlert, 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
-  Lock, 
-  FileCheck,
-  Building
-} from 'lucide-react';
+import { ShieldCheck, CheckCircle2, XCircle } from 'lucide-react';
 import { PbacAuditLog } from '@/lib/types';
 
 interface AuditLogSectionProps {

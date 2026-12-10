@@ -1,17 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import * as d3 from 'd3';
 import { InspectionSchedule, AssetHealth } from '@/lib/types';
 import { agregatStatusAset } from '@/lib/praJkpak';
-import { 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  CalendarX, 
-  Wrench, 
-  Recycle, 
-  Boxes,
-  Building
-} from 'lucide-react';
 
 interface ChartProps {
   schedules: InspectionSchedule[];

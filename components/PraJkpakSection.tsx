@@ -1,18 +1,5 @@
 import React from 'react';
-import { 
-  FileSignature, 
-  FileSpreadsheet, 
-  Printer, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Recycle, 
-  HelpCircle,
-  FileText,
-  Building,
-  Wrench,
-  FolderOpen,
-  ShieldCheck
-} from 'lucide-react';
+import { FileSignature, FileSpreadsheet, Printer, Recycle, Wrench, FolderOpen, ShieldCheck } from 'lucide-react';
 import { InspectionSchedule, StatusPematuhanElemen, TahapPematuhan } from '@/lib/types';
 import {
   JENIS_DOKUMEN,

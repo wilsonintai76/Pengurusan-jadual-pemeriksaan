@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { ArrowLeftRight, Info } from 'lucide-react';
 import type { DepartmentInfo, UserSession } from '@/lib/types';
 

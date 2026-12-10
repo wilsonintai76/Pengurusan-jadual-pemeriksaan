@@ -1,24 +1,5 @@
-import React, { useState } from 'react';
-import { 
-  Home, 
-  CalendarCheck, 
-  FileSignature, 
-  Menu, 
-  X, 
-  BookOpen, 
-  Users, 
-  ShieldCheck, 
-  RefreshCw, 
-  LogOut,
-  Crosshair,
-  Boxes,
-  UserCheck,
-  MapPin,
-  Building2,
-  SlidersHorizontal,
-  BadgeCheck,
-  ArrowLeftRight
-} from 'lucide-react';
+import { useState } from 'react';
+import { Home, CalendarCheck, FileSignature, Menu, X, BookOpen, Users, ShieldCheck, RefreshCw, LogOut, Crosshair, Boxes, UserCheck, MapPin, Building2, SlidersHorizontal, ArrowLeftRight } from 'lucide-react';
 import { UserSession } from '@/lib/types';
 import { ROLE_LABELS } from '@/lib/systemRoles';
 
@@ -34,7 +15,6 @@ interface MobileBottomNavProps {
   /** Hadkan menu kepada tab ini sahaja (cth. PELAWAT). */
   allowedTabs?: string[];
   onOpenClaimModal?: () => void;
-  onOpenPbacModal?: () => void;
   onOpenLogin?: () => void;
   onOpenUserProfile?: () => void;
 }
@@ -49,7 +29,6 @@ export default function MobileBottomNav({
   isAdmin = false,
   allowedTabs,
   onOpenClaimModal,
-  onOpenPbacModal,
   onOpenLogin,
   onOpenUserProfile,
 }: MobileBottomNavProps) {

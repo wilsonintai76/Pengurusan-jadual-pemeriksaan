@@ -52,7 +52,7 @@ export const aiRoute = new Hono<{ Bindings: Bindings }>()
   // 2. CHECK 1PP AM 2.4 COMPLIANCE
   .post('/check-compliance', async (c) => {
     try {
-      const { totalLocations, completedLocations, crossDepartmentPairing } = await c.req.json();
+      const { totalLocations, completedLocations } = await c.req.json();
       const coverageRate = totalLocations > 0 ? (completedLocations / totalLocations) * 100 : 0;
       const isFullCoverage = coverageRate >= 100;
 

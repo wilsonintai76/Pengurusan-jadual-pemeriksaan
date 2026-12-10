@@ -17,13 +17,6 @@ export interface ManageScope {
   locationIds: string[];
 }
 
-export const EMPTY_MANAGE_SCOPE: ManageScope = {
-  isAdmin: false,
-  canManage: false,
-  departmentIds: [],
-  locationIds: [],
-};
-
 function isActiveToday(assignment: RoleAssignment, today: string): boolean {
   if (assignment.status !== 'AKTIF') return false;
   if (assignment.validFrom && assignment.validFrom.slice(0, 10) > today) return false;

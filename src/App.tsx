@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import SidebarNav from '@/components/SidebarNav';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import TopHeader from '@/components/TopHeader';
@@ -59,7 +59,6 @@ export default function App() {
   const [locations, setLocations] = useState<LocationInfo[]>([]);
   const [settings, setSettings] = useState<SystemSettings>(EMPTY_SETTINGS);
   const [departments, setDepartments] = useState<DepartmentInfo[]>([]);
-  const [kewpa7Records, setKewpa7Records] = useState<Kewpa7Record[]>([]);
   const [locationDeptFilter, setLocationDeptFilter] = useState<string>('');
   const [showLanding, setShowLanding] = useState<boolean>(() => {
     try {
@@ -347,11 +346,6 @@ export default function App() {
     return () => window.removeEventListener(NEW_VERSION_EVENT, onNewVersion);
   }, []);
 
-  // Save schedules when changed
-  const updateSchedules = (newSchedules: InspectionSchedule[]) => {
-    setSchedules(newSchedules);
-  };
-
   // Save audit logs when changed
   const addAuditLog = (newLog: Omit<PbacAuditLog, 'id' | 'timestamp'>) => {
     dataApi.audit
@@ -526,8 +520,6 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
   // KEW.PA-7 Extraction & Edge D1 Save Handler
   const handleSaveKewpa7Record = (record: Kewpa7Record, createdLocation?: LocationInfo) => {
-    setKewpa7Records((prev) => [record, ...prev]);
-
     if (createdLocation) {
       const assetPayload = (record.senaraiAset || []).map((asset) => ({
         noSiriPendaftaran: asset.noSiriPendaftaran,
@@ -934,7 +926,6 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         tahunSesi={settings.sesiTahun}
         onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
         praJkpakCount={praJkpakCount}
-        onOpenPbacModal={() => setShowPbacModal(true)}
         onOpenLogin={() => requireLogin()}
         onOpenUserProfile={() => {
           if (!currentUser) {
@@ -1076,7 +1067,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
               onAddLocation={handleAddLocation}
               onUpdateLocation={handleUpdateLocation}
               onDeleteLocation={handleDeleteLocation}
-              onNavigateToSchedule={(jadualId) => {
+              onNavigateToSchedule={() => {
                 setActiveTab('ejas');
               }}
               onOpenKewpa7Modal={() => setShowKewpa7Modal(true)}
@@ -1148,14 +1139,12 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
               onDeleteUser={handleDeleteUser}
               departments={departments}
               locations={locations}
-              onShowToast={showToast}
               onRolesChanged={() => {
                 // Lantikan mengubah penjaga ruang (skop LOCATION) — segarkan lokasi + pegawai sekali.
                 reloadFromD1().catch(() => undefined);
               }}
             />
           )}
-
 
           {activeTab === 'kitaran' && isSystemAdmin && (
             <KitaranSection
@@ -1289,7 +1278,6 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           }
           setShowClaimModal(true);
         }}
-        onOpenPbacModal={() => setShowPbacModal(true)}
         onOpenLogin={() => requireLogin()}
         onOpenUserProfile={() => {
           if (!currentUser) {

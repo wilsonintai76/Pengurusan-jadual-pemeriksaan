@@ -1,12 +1,15 @@
 import { Hono } from 'hono';
 import type { Bindings, LocationRecord, PegawaiBertanggungjawab } from '../types';
 import type { DB, OfficerInput } from '../lib/db';
-import { getAuthUser, requireRole } from '../middleware/auth';
+import { getAuthUser } from '../middleware/auth';
 import { canManageDepartment, canManageLocation, loadManageScope } from '../lib/permissions';
 import { kumpulanArasDaripadaKod } from '../lib/kumpulanAras';
 import {
   ensureBuildingId,
+  ensureKawasanBuildingId,
   ensureOfficerId,
+  isKodKawasan,
+  KAWASAN_ROOM_CATEGORY,
   resolveAssetCategoryId,
   resolveDepartmentId,
   resolveRoomCategoryId,
@@ -329,9 +332,18 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         );
       }
 
-      const buildingId = await ensureBuildingId(c.env.DB, body.bangunan);
-      const categoryId = await resolveRoomCategoryId(c.env.DB, body.kategoriRuang);
+      // Kawasan terbuka (`130101 / KAW / 01`) tiada blok/aras — dikumpulkan di bawah
+      // bangunan pseudo supaya `building_id` kekal sah.
+      const kawasan = isKodKawasan(body.kodRuang);
+      const buildingId = kawasan
+        ? await ensureKawasanBuildingId(c.env.DB)
+        : await ensureBuildingId(c.env.DB, body.bangunan);
+      const categoryId = await resolveRoomCategoryId(
+        c.env.DB,
+        kawasan ? KAWASAN_ROOM_CATEGORY : body.kategoriRuang
+      );
       const statusId = await resolveStatusId(c.env.DB, body.statusPemeriksaan);
+      const aras = kawasan ? '' : body.aras || 'Aras 1';
 
       // Kod lokasi ialah kunci unik. Muat naik semula KEW.PA-7 dengan kod yang sama
       // menimpa rekod sedia ada (aset + penyelia), bukan mencipta ruang pendua.
@@ -387,7 +399,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
             body.nama,
             departmentId,
             buildingId,
-            body.aras || 'Aras 1',
+            aras,
             categoryId,
             kumpulan?.kunci ?? null,
             kumpulan?.nama ?? null,
@@ -407,7 +419,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
             body.nama,
             departmentId,
             buildingId,
-            body.aras || 'Aras 1',
+            aras,
             categoryId,
             statusId,
             body.tarikhTerakhirDiperiksa || null,
@@ -497,7 +509,7 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
 
       const current = await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?')
         .bind(id)
-        .first<{ id: string; department_id: string }>();
+        .first<{ id: string; department_id: string; kod_ruang: string }>();
 
       if (!current) {
         return c.json({ success: false, message: 'Lokasi tidak dijumpai' }, 404);
@@ -532,9 +544,13 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         params.push(value);
       };
 
+      // Kawasan terbuka tiada blok/aras: kekalkan bangunan pseudo & aras kosong.
+      const kodRujukan = body.kodRuang !== undefined ? body.kodRuang : current.kod_ruang;
+      const kawasan = isKodKawasan(kodRujukan);
+
       if (body.kodRuang !== undefined) set('kod_ruang', body.kodRuang);
       if (body.nama !== undefined) set('nama', body.nama);
-      if (body.aras !== undefined) set('aras', body.aras);
+      if (body.aras !== undefined || kawasan) set('aras', kawasan ? '' : body.aras);
       if (body.tarikhTerakhirDiperiksa !== undefined) {
         set('tarikh_terakhir_diperiksa', body.tarikhTerakhirDiperiksa || null);
       }
@@ -559,12 +575,23 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         set('department_id', resolved);
       }
 
-      if (body.bangunan !== undefined) {
-        set('building_id', await ensureBuildingId(c.env.DB, body.bangunan));
+      if (body.bangunan !== undefined || kawasan) {
+        set(
+          'building_id',
+          kawasan
+            ? await ensureKawasanBuildingId(c.env.DB)
+            : await ensureBuildingId(c.env.DB, body.bangunan)
+        );
       }
 
-      if (body.kategoriRuang !== undefined) {
-        set('category_id', await resolveRoomCategoryId(c.env.DB, body.kategoriRuang));
+      if (body.kategoriRuang !== undefined || kawasan) {
+        set(
+          'category_id',
+          await resolveRoomCategoryId(
+            c.env.DB,
+            kawasan ? KAWASAN_ROOM_CATEGORY : body.kategoriRuang
+          )
+        );
       }
 
       if (body.statusPemeriksaan !== undefined) {

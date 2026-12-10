@@ -19,13 +19,6 @@ export interface CycleParamsRow extends PairingParams {
   lockedAt: string | null;
 }
 
-const PARAM_COLUMNS: Record<string, keyof PairingParams> = {
-  quota_q: 'quota',
-  tolerance_tau: 'tolerance',
-  overload_factor: 'overload',
-  split_factor: 'split',
-};
-
 /** Parameter kitaran; dicipta dengan nilai lalai jika belum ada. */
 export async function getCycleParams(db: DB, cycleId: string): Promise<CycleParamsRow> {
   const row = await db
@@ -303,25 +296,6 @@ export async function buildConflictIndex(db: DB, cycle: CycleRow): Promise<Confl
   });
 
   return index;
-}
-
-/** Semakan kelayakan peringkat kumpulan: SEMUA ahli mesti bebas konflik. */
-export function makeGroupEligibility(
-  index: ConflictIndex,
-  membersByGroup: Map<string, string[]>
-): (group: InspectorGroup, target: TargetLocation) => boolean {
-  return (group, target) => {
-    const members = membersByGroup.get(group.id) ?? group.memberIds;
-    if (members.length === 0) return false;
-
-    return members.every((member) => {
-      if (index.supervisorsByLocation.get(target.locationId)?.has(member)) return false;
-      if (index.supervisorsByDepartment.get(target.unitId)?.has(member)) return false;
-      if (index.assetOfficersByDepartment.get(target.unitId)?.has(member)) return false;
-      if (index.custodiansByLocation.get(target.locationId)?.has(member)) return false;
-      return true;
-    });
-  };
 }
 
 export interface PlanPreview extends PlanResult {

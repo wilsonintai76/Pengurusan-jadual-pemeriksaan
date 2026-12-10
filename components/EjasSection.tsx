@@ -1,25 +1,5 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  Filter, 
-  Table as TableIcon, 
-  Kanban as KanbanIcon, 
-  Plus, 
-  Crosshair, 
-  FileSpreadsheet, 
-  Printer, 
-  ShieldCheck, 
-  ArrowLeftRight, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  Edit3, 
-  Trash2, 
-  FileCheck,
-  Building2,
-  CalendarCheck2,
-  X
-} from 'lucide-react';
+import { useState } from 'react';
+import { Search, Table as TableIcon, Kanban as KanbanIcon, Plus, Crosshair, FileSpreadsheet, Printer, ShieldCheck, ArrowLeftRight, CheckCircle2, Clock, AlertCircle, Edit3, Trash2, FileCheck, Building2, CalendarCheck2, X } from 'lucide-react';
 import { InspectionSchedule, UserSession, InspectionStatus } from '@/lib/types';
 import { useCrossPairs } from '@/lib/useReferenceData';
 import { dataApi } from '@/lib/dataApi';

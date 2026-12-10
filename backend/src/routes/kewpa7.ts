@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { Bindings } from '../types';
 import { parseKewpa7Multi, parseKewpa7Text, type Kewpa7Extracted } from '../lib/kewpa7Text';
+import { normalisasiKodLokasi } from '../lib/kodLokasi';
 
 /** Ambil objek JSON pertama daripada output model (buang blok kod / teks tambahan). */
 function parseStructuredJson(raw: unknown): any | null {
@@ -113,6 +114,11 @@ Anda mengekstrak borang KEW.PA-7 (Senarai Aset Alih) Politeknik Kuching Sarawak.
 Kembalikan JSON SAHAJA (tiada penjelasan, tiada blok kod) mengikut bentuk:
 {"bahagian":"...","lokasi":"...","kodLokasi":"...","pegawaiBertanggungjawabList":[{"id":"OFF-1","nama":"...","jawatan":"..."}],"senaraiAset":[{"bil":1,"noSiriPendaftaran":"...","keteranganAset":"...","tarikhPenempatan":"dd/mm/yyyy","statusFizikal":"Baik"}]}
 
+PERATURAN KOD LOKASI (salin tepat seperti tercetak, JANGAN tambah atau buang segmen):
+- Bangunan: 130101 / BGN / ALA / 01 / B01  (kod / BGN / blok / aras / bilik)
+- Luar bangunan: 130101 / KAW / 01       (kod / KAW / kod kawasan) — TIADA blok dan TIADA aras.
+Jika borang tertulis KAW, kekalkan KAW. Jangan tukar KAW kepada BGN atau sebaliknya.
+
 Kandungan borang:
 ${extractedText.slice(0, 12000)}
 `;
@@ -125,6 +131,11 @@ ${extractedText.slice(0, 12000)}
           aiError = 'AI: ' + (aiErr as Error).message;
           console.warn('Workers AI extraction gagal:', aiErr);
         }
+      }
+
+      // Kod lokasi daripada AI masih perlu disahkan: bentuk KAW/BGN sahaja diterima.
+      if (extractedData) {
+        extractedData.kodLokasi = normalisasiKodLokasi(extractedData.kodLokasi);
       }
 
       if (!extractedData) {
