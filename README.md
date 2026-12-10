@@ -1017,6 +1017,55 @@ Cara selamat:
 `.env.production` ialah sumber URL API awam: `scripts/deploy.mjs` mengutamakan `VITE_API_URL`
 eksplisit → nilai `.env.production` → URL `workers.dev` yang baru di-deploy.
 
+### Pindah akaun Cloudflare (runbook)
+
+Sebab biasa: zon `inspect-able.com` milik akaun lain, jadi custom domain tidak boleh dipasang.
+Pindahkan **infrastruktur** ke akaun pemilik zon.
+
+Saiz semasa (rujukan): dump D1 ≈ 2.1 MB (421 lokasi, 3,730 aset, 45 dokumen KEW.PA-7),
+R2 = 45 objek, KV = 1 kunci.
+
+**Prasyarat**
+
+- API token akaun baharu: Workers Scripts/Routes, D1, KV, R2, **Zone:Read + DNS:Edit**
+- `CLOUDFLARE_API_TOKEN` dan `CLOUDFLARE_ACCOUNT_ID` ditetapkan sebagai pemboleh ubah
+  persekitaran (jangan commit)
+- Jeda penulisan semasa migrasi (portal boleh dibaca, tetapi jangan muat naik KEW.PA-7)
+
+**Langkah**
+
+```bash
+# 1. Sandaran data lama (boleh dibuat walaupun kuota bacaan D1 habis — guna saluran eksport)
+npx wrangler d1 export poliku-aset-d1 --remote --config backend/wrangler.jsonc --output=backup.sql
+
+# 2. Dalam akaun baharu: cipta resource dan catat ID baharu
+npx wrangler d1 create poliku-aset-d1
+npx wrangler kv namespace create poliku-settings-kv
+npx wrangler r2 bucket create poliku-aset-documents
+
+# 3. Kemas kini ID dalam backend/wrangler.jsonc (database_id, KV id) kemudian:
+npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backup.sql
+
+# 4. KV (1 kunci): salin nilai daripada akaun lama
+npx wrangler kv key get system_settings --namespace-id=<ID_LAMA> --remote > kv.json
+npx wrangler kv key put system_settings --path=kv.json --namespace-id=<ID_BAHARU> --remote
+
+# 5. R2 — senarai kunci daripada `kewpa7_documents.r2_file_key` (45 objek)
+npx wrangler r2 object get "poliku-aset-documents/<kunci>" --file=obj --remote     # akaun lama
+npx wrangler r2 object put "poliku-aset-documents/<kunci>" --file=obj --remote     # akaun baharu
+
+# 6. Rahsia TIDAK boleh disalin — set semula dalam akaun baharu
+npx wrangler secret put JWT_SECRET --config backend/wrangler.jsonc   # sesi lama tamat, pengguna log masuk semula
+npx wrangler secret put RESEND_API_KEY --config backend/wrangler.jsonc
+
+# 7. Deploy di akaun baharu, kemudian pasang custom domain
+npm run deploy -- --skip-migrate
+```
+
+Selepas itu tetapkan `VITE_API_URL` (`.env.production`) kepada domain API baharu, tambah blok
+`routes` dalam kedua-dua `wrangler.jsonc`, dan deploy semula. **Pastikan `workers_dev: true`
+kekal** sepanjang proses supaya kegagalan custom domain tidak mematikan laman.
+
 ### Takwim Perancangan Tahunan (Tetapan)
 
 #### Tarikh sesi & nilai mandatori pekeliling
