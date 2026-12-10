@@ -22,3 +22,7 @@ kewpa7-hasil-*/
 ~$*
 *.traineddata
 
+
+# dump & objek migrasi akaun (mengandungi data peribadi)
+_migrasi/
+.env.migrate
