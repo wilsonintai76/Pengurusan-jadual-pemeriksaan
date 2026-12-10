@@ -263,6 +263,9 @@ CREATE TABLE IF NOT EXISTS kewpa7_documents (
 
 CREATE INDEX IF NOT EXISTS idx_kewpa7_sha ON kewpa7_documents(file_sha256);
 CREATE INDEX IF NOT EXISTS idx_kewpa7_status ON kewpa7_documents(status);
+-- `v_locations_full` mencari dokumen terkini setiap ruang; tanpa indeks ini ia men-scan
+-- seluruh jadual setiap kali paparan direktori dimuatkan.
+CREATE INDEX IF NOT EXISTS idx_kewpa7_loc ON kewpa7_documents(location_id, created_at);
 
 -- --------------------------------------------------------------------
 -- 8b. KREDENSIAL PEGAWAI (AUTH - PBKDF2-SHA256, TIADA KATA LALUAN MENTAH)
