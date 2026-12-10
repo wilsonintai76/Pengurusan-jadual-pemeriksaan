@@ -319,10 +319,53 @@ export default function DirektoriLokasiSection({
     }
   };
 
+  /** Pilih pegawai bagi baris penjaga ke-`index`; pilihan kosong membuang baris itu. */
+  const tetapkanPenjaga = (index: number, officerId: string) => {
+    const officer = officers.find((item) => item.id === officerId);
+    setFormData((prev) => {
+      const senarai = [...(prev.pegawaiBertanggungjawabList ?? [])];
+      if (!officer) {
+        senarai.splice(index, 1);
+      } else {
+        senarai[index] = {
+          id: officer.id || officer.email,
+          nama: officer.name,
+          jawatan: officer.role,
+          emel: officer.email,
+          tel: officer.phone,
+        };
+      }
+      return { ...prev, pegawaiBertanggungjawabList: senarai };
+    });
+  };
+
+  const tambahPenjaga = () =>
+    setFormData((prev) => ({
+      ...prev,
+      pegawaiBertanggungjawabList: [
+        ...(prev.pegawaiBertanggungjawabList ?? []),
+        { id: '', nama: '', jawatan: '', emel: '', tel: '' },
+      ],
+    }));
+
+  const buangPenjaga = (index: number) =>
+    setFormData((prev) => ({
+      ...prev,
+      pegawaiBertanggungjawabList: (prev.pegawaiBertanggungjawabList ?? []).filter(
+        (_, i) => i !== index
+      ),
+    }));
+
+  /** Id pegawai direktori bagi satu baris penjaga (padan melalui id, kemudian nama). */
+  const idPegawaiTerpilih = (pegawai: PegawaiBertanggungjawab): string =>
+    officers.find(
+      (item) =>
+        (item.id && item.id === pegawai.id) || (!!pegawai.nama && item.name === pegawai.nama)
+    )?.id || '';
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const kawasan = jenisLokasi === 'KAW';
-    if (!formData.kodRuang || !formData.nama) {
+    const kawasan = jenisLokasi === 'KAW';    if (!formData.kodRuang || !formData.nama) {
       alert('Sila lengkapkan Kod Lokasi KEW.PA-7 dan Nama Lokasi.');
       return;
     }
@@ -380,12 +423,20 @@ export default function DirektoriLokasiSection({
 
   // Filtered Locations
   const filteredLocations = useMemo(() => {
+    const kataKunci = searchTerm.toLowerCase();
     return locations.filter((loc) => {
-      const matchSearch = 
-        loc.kodRuang.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        loc.nama.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        loc.penjaga.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        loc.bangunan.toLowerCase().includes(searchTerm.toLowerCase());
+      // Carian meliputi SEMUA penjaga ruang, bukan hanya penjaga pertama.
+      const namaPenjaga = (loc.pegawaiBertanggungjawabList ?? [])
+        .map((pegawai) => pegawai.nama)
+        .join(' ')
+        .toLowerCase();
+
+      const matchSearch =
+        loc.kodRuang.toLowerCase().includes(kataKunci) ||
+        loc.nama.toLowerCase().includes(kataKunci) ||
+        loc.penjaga.toLowerCase().includes(kataKunci) ||
+        namaPenjaga.includes(kataKunci) ||
+        loc.bangunan.toLowerCase().includes(kataKunci);
 
       const matchDept = selectedDept ? loc.jabatan === selectedDept : true;
       const matchBangunan = selectedBangunan
@@ -432,11 +483,16 @@ export default function DirektoriLokasiSection({
     return { total, selesai, sedang, belum, berpenjaga, tanpaPenjaga, totalAset };
   }, [locations]);
 
-  // Export CSV
+  // Export CSV — semua penjaga ruang disenaraikan (bukan penjaga pertama sahaja)
   const handleExportCSV = () => {
     let csv = 'Bil,Kod Ruang,Nama Lokasi,Jabatan,Bangunan,Aras,Pegawai Penjaga,Jawatan Penjaga,Emel,Telefon,Anggaran Aset,Status Pemeriksaan\n';
     filteredLocations.forEach((loc, idx) => {
-      csv += `${idx + 1},"${loc.kodRuang}","${loc.nama}","${loc.jabatan}","${loc.bangunan}","${loc.aras}","${loc.penjaga}","${loc.penjagaJawatan || ''}","${loc.penjagaEmel || ''}","${loc.penjagaTel || ''}",${loc.anggaranAset},"${loc.statusPemeriksaan}"\n`;
+      const penjaga = loc.pegawaiBertanggungjawabList ?? [];
+      const nama = penjaga.length ? penjaga.map((p) => p.nama).join('; ') : loc.penjaga;
+      const jawatan = penjaga.length ? penjaga.map((p) => p.jawatan || '').join('; ') : loc.penjagaJawatan || '';
+      const emel = penjaga.length ? penjaga.map((p) => p.emel || '').join('; ') : loc.penjagaEmel || '';
+      const tel = penjaga.length ? penjaga.map((p) => p.tel || '').join('; ') : loc.penjagaTel || '';
+      csv += `${idx + 1},"${loc.kodRuang}","${loc.nama}","${loc.jabatan}","${loc.bangunan}","${loc.aras}","${nama}","${jawatan}","${emel}","${tel}",${loc.anggaranAset},"${loc.statusPemeriksaan}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1294,86 +1350,131 @@ export default function DirektoriLokasiSection({
                 </div>
               )}
               <div className="pt-2 border-t border-slate-100">
-                <h4 className="font-bold text-slate-800 mb-2">Maklumat Pegawai Penjaga Ruang</h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Pegawai Penjaga</label>
-                    <select
-                      value={
-                        officers.find(
-                          (item) =>
-                            (item.id && item.id === formData.pegawaiBertanggungjawabList?.[0]?.id) ||
-                            item.name === formData.pegawaiBertanggungjawabList?.[0]?.nama
-                        )?.id || ''
-                      }
-                      onChange={(e) => {
-                        const officer = officers.find((item) => item.id === e.target.value);
-                        setFormData((prev) => ({
-                          ...prev,
-                          pegawaiBertanggungjawabList: officer
-                            ? [
-                                {
-                                  id: officer.id || officer.email,
-                                  nama: officer.name,
-                                  jawatan: officer.role,
-                                  emel: officer.email,
-                                  tel: officer.phone,
-                                },
-                              ]
-                            : [],
-                        }));
-                      }}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none bg-white font-medium"
-                    >
-                      <option value="">— Belum Dilantik (boleh kosong) —</option>
-                      {officers.map((officer) => (
-                        <option key={officer.id || officer.email} value={officer.id || ''}>
-                          {officer.name}
-                          {officer.role ? ` — ${officer.role}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[10px] text-slate-400 mt-0.5 block">
-                      Diambil daripada Direktori Pegawai (jabatan &amp; peranan diselaraskan di sana).
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h4 className="font-bold text-slate-800">
+                    Maklumat Pegawai Penjaga Ruang
+                    <span className="ml-2 font-mono text-[10px] font-bold text-slate-500">
+                      {(formData.pegawaiBertanggungjawabList ?? []).length} penjaga
                     </span>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Jawatan</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={formData.pegawaiBertanggungjawabList?.[0]?.jawatan || ''}
-                      placeholder="Diisi automatik daripada direktori"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 focus:outline-none"
-                    />
-                  </div>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={tambahPenjaga}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Penjaga</span>
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Emel Rasmi Pegawai</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={formData.pegawaiBertanggungjawabList?.[0]?.emel || ''}
-                      placeholder="Diisi automatik daripada direktori"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 font-mono focus:outline-none"
-                    />
-                  </div>
+                {(formData.pegawaiBertanggungjawabList ?? []).length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-[11px] italic text-slate-500">
+                    Belum Dilantik — pilih pegawai daripada Direktori Pegawai. Ruang tanpa penjaga
+                    dipaparkan sebagai <strong>Belum Dilantik</strong> dalam direktori.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {(formData.pegawaiBertanggungjawabList ?? []).map((pegawai, index) => {
+                      const terpilih = idPegawaiTerpilih(pegawai);
+                      return (
+                        <div
+                          key={`${pegawai.id || pegawai.nama || 'penjaga'}-${index}`}
+                          className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                              {index === 0 ? 'Penjaga Utama (KEW.PA-7)' : `Penjaga Tambahan ${index}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => buangPenjaga(index)}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 hover:text-rose-700"
+                              title="Buang penjaga ini"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Buang</span>
+                            </button>
+                          </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">No. Telefon</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={formData.pegawaiBertanggungjawabList?.[0]?.tel || ''}
-                      placeholder="Diisi automatik daripada direktori"
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 font-mono focus:outline-none"
-                    />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Pegawai Penjaga
+                              </label>
+                              <select
+                                value={terpilih}
+                                onChange={(e) => tetapkanPenjaga(index, e.target.value)}
+                                className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none bg-white font-medium"
+                              >
+                                <option value="">— Pilih pegawai —</option>
+                                {officers.map((officer) => {
+                                  const sudahDipilih = (formData.pegawaiBertanggungjawabList ?? []).some(
+                                    (lain, lainIndex) =>
+                                      lainIndex !== index &&
+                                      (lain.id === officer.id || lain.nama === officer.name)
+                                  );
+                                  return (
+                                    <option
+                                      key={officer.id || officer.email}
+                                      value={officer.id || ''}
+                                      disabled={sudahDipilih && officer.id !== terpilih}
+                                    >
+                                      {officer.name}
+                                      {officer.role ? ` — ${officer.role}` : ''}
+                                      {sudahDipilih && officer.id !== terpilih ? ' (sudah dipilih)' : ''}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">Jawatan</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={pegawai.jawatan || ''}
+                                placeholder="Diisi automatik daripada direktori"
+                                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-100 text-slate-600 focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">
+                                Emel Rasmi Pegawai
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={pegawai.emel || ''}
+                                placeholder="Diisi automatik daripada direktori"
+                                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-100 text-slate-600 font-mono focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block font-semibold text-slate-700 mb-1">No. Telefon</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={pegawai.tel || ''}
+                                placeholder="Diisi automatik daripada direktori"
+                                className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-100 text-slate-600 font-mono focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
+                )}
+
+                <span className="text-[10px] text-slate-400 mt-2 block">
+                  Diambil daripada Direktori Pegawai (jabatan &amp; peranan diselaraskan di sana).
+                  Setiap penjaga disimpan sebagai lantikan <strong>Penyelia Lokasi</strong> bagi ruang ini.
+                </span>
               </div>
 
               <div className="pt-2 border-t border-slate-100">

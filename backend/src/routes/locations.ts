@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import type { Bindings, LocationRecord, PegawaiBertanggungjawab } from '../types';
+import type { LocationRecord, PegawaiBertanggungjawab } from '../types';
 import type { DB, OfficerInput } from '../lib/db';
-import { getAuthUser } from '../middleware/auth';
+import { getAuthUser, type AppEnv } from '../middleware/auth';
 import { canManageDepartment, canManageLocation, loadManageScope } from '../lib/permissions';
 import { kumpulanArasDaripadaKod } from '../lib/kumpulanAras';
 import {
@@ -129,6 +129,17 @@ function custodianInputs(body: Record<string, any>): OfficerInput[] {
   return [];
 }
 
+/**
+ * Id lantikan unik merentas baris dalam milisaat yang sama.
+ *
+ * `Date.now()` sahaja menyebabkan `PRIMARY KEY` bertembung apabila dua penjaga ruang
+ * disimpan serentak (ruang berbilang penjaga), yang muncul sebagai ralat
+ * "Kod ruang telah wujud" yang mengelirukan.
+ */
+function idLantikanUnik(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+}
+
 async function syncCustodians(
   db: DB,
   locationId: string,
@@ -194,12 +205,12 @@ async function syncCustodians(
         `INSERT INTO role_assignments (id, officer_id, role_id, scope_type, scope_id, valid_from, status)
          VALUES (?, ?, 'PENYELIA_LOKASI', 'LOCATION', ?, date('now'), 'AKTIF')`
       )
-      .bind(`RA-LOC-${locationId}-${Date.now().toString(36).toUpperCase()}`, officerId, locationId)
+      .bind(`RA-LOC-${locationId}-${idLantikanUnik()}`, officerId, locationId)
       .run();
   }
 }
 
-export const locationsRoute = new Hono<{ Bindings: Bindings }>()
+export const locationsRoute = new Hono<AppEnv>()
 
   // 1. GET ALL LOCATIONS (Filtered by Dept / Status / Search)
   .get('/', async (c) => {
@@ -454,7 +465,9 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         201
       );
     } catch (e: any) {
-      const duplicate = /UNIQUE/i.test(e.message);
+      // Hanya kekangan kod_ruang bermaksud pendua ruang; kekangan UNIQUE lain (cth. id
+      // lantikan) tidak sepatutnya dilaporkan sebagai "Kod ruang telah wujud".
+      const duplicate = /UNIQUE/i.test(e.message) && /kod_ruang/i.test(e.message);
       return c.json(
         {
           success: false,
@@ -625,7 +638,8 @@ export const locationsRoute = new Hono<{ Bindings: Bindings }>()
         data: row ? mapLocation(row, (custodianRows ?? []).map(mapOfficer)) : undefined,
       });
     } catch (e: any) {
-      const duplicate = /UNIQUE/i.test(e.message);
+      // Lihat catatan pada POST: hanya kekangan `kod_ruang` bermaksud pendua ruang.
+      const duplicate = /UNIQUE/i.test(e.message) && /kod_ruang/i.test(e.message);
       return c.json(
         {
           success: false,
