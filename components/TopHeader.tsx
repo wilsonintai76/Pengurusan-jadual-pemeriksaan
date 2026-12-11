@@ -32,8 +32,8 @@ const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Profil Jabatan & Matriks Pegawai Penyelaras Aset',
   },
   praJkpak: {
-    title: 'Kompilasi Pra-JKPAK',
-    subtitle: 'Kertas Pembentangan Dapatan & Pematuhan 1PP AM 2.4',
+    title: 'Laporan Pemeriksaan',
+    subtitle: 'Kompilasi Laporan untuk Mesyuarat JKPAK (1PP AM 2.4)',
   },
   pekeliling: {
     title: 'Pekeliling TPA (AM 2.4)',

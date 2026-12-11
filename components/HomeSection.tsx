@@ -254,7 +254,7 @@ export default function HomeSection({
               className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs sm:text-sm border border-slate-700 transition flex items-center gap-2"
             >
               <FileSignature className="w-4 h-4 text-amber-300" />
-              <span>Kompilasi Pra-JKPAK</span>
+              <span>Laporan Pemeriksaan</span>
             </button>
 
             <button
@@ -722,7 +722,7 @@ export default function HomeSection({
             03
           </div>
           <h3 className="font-bold text-slate-900 text-sm">
-            KEW.PA-11 & Kompilasi Pra-JKPAK
+            KEW.PA-11 & Laporan Pemeriksaan
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
             Pemeriksa merekodkan dapatan fizikal, memuat naik salinan KEW.PA-11 bertandatangan, memasukkan No. Aduan & LO kerosakan, serta menjana kertas pembentangan mesyuarat secara automatik.
@@ -731,7 +731,7 @@ export default function HomeSection({
             onClick={onOpenPraJkpak}
             className="text-xs text-amber-700 font-bold hover:underline inline-flex items-center gap-1 pt-1"
           >
-            <span>Buka Kompilasi Pra-JKPAK</span>
+            <span>Buka Laporan Pemeriksaan</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

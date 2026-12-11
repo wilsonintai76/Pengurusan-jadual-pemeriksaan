@@ -311,7 +311,7 @@ export default function MobileBottomNav({
             </button>
           )}
 
-          {/* 3. Pra-JKPAK (with badge) */}
+          {/* 3. Laporan Pemeriksaan / JKPAK (with badge) */}
           <button
             onClick={() => handleTabSelect('praJkpak')}
             className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition min-h-[44px] relative ${
@@ -328,7 +328,7 @@ export default function MobileBottomNav({
                 </span>
               )}
             </div>
-            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[55px]">Pra-JKPAK</span>
+            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[55px]">Laporan</span>
           </button>
 
           {/* 4. Menu Drawer */}

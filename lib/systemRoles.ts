@@ -28,6 +28,12 @@ export const SYSTEM_ROLES: RoleMeta[] = [
     kategori: 'JAWATAN',
   },
   { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi (PL)', short: 'PL', kategori: 'JAWATAN' },
+  {
+    id: 'PEMANTAU',
+    label: 'Pemantau / Penyelia Lokasi (Atas Nama)',
+    short: 'PMT',
+    kategori: 'JAWATAN',
+  },
   { id: 'PEMERIKSA', label: 'Pegawai Pemeriksa (PP)', short: 'PP', kategori: 'LANTIKAN' },
   { id: 'PENTADBIR_SISTEM', label: 'Pentadbir Sistem', short: 'PS', kategori: 'LANTIKAN' },
   {
@@ -76,6 +82,11 @@ const LEGACY_ALIASES: Record<string, string> = {
   ppau: 'PENOLONG_PEGAWAI_ASET',
   'penyelia lokasi': 'PENYELIA_LOKASI',
   pl: 'PENYELIA_LOKASI',
+  pemantau: 'PEMANTAU',
+  'pemantau / penyelia lokasi (atas nama)': 'PEMANTAU',
+  'penyelia lokasi (atas nama)': 'PEMANTAU',
+  'pemantau (atas nama)': 'PEMANTAU',
+  pmt: 'PEMANTAU',
   'pegawai pemeriksa': 'PEMERIKSA',
   pemeriksa: 'PEMERIKSA',
   pp: 'PEMERIKSA',
@@ -131,8 +142,11 @@ export function isRole(value: string | null | undefined, roleId: string): boolea
  * Peranan yang layak menjadi **Pegawai Bertanggungjawab / Pengesah KEW.PA-7**:
  * Penyelia Lokasi (PL) dan Ketua Jabatan / Unit (KJ/KU). Peranan lain (PPAJ/PPAU,
  * Pegawai Aset, Pemeriksa, Pelawat, Pentadbir) bukan penjaga ruang.
+ *
+ * `PEMANTAU` turut disertakan kerana pegawai ini **dinamakan** sebagai PIC pada
+ * KEW.PA-7 (atas nama) walaupun tugas pengurusan dibuat oleh PPAJ/PPAU.
  */
-export const PENJAGA_RUANG_ROLE_IDS = ['PENYELIA_LOKASI', 'KETUA_JABATAN'] as const;
+export const PENJAGA_RUANG_ROLE_IDS = ['PENYELIA_LOKASI', 'PEMANTAU', 'KETUA_JABATAN'] as const;
 
 /** Benar jika pegawai memegang salah satu peranan penjaga ruang (aktif). */
 export function bolehJadiPenjagaRuang(pegawai: {
@@ -164,6 +178,7 @@ export function perananPenjagaRuang(pegawai: {
   rekod(pegawai.role);
 
   if (dipegang.has('PENYELIA_LOKASI')) return 'Penyelia Lokasi (PL)';
+  if (dipegang.has('PEMANTAU')) return 'Pemantau / Penyelia Lokasi (Atas Nama)';
   if (dipegang.has('KETUA_JABATAN')) return 'Ketua Jabatan / Unit (KJ/KU)';
   return null;
 }

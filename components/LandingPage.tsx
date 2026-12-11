@@ -120,8 +120,8 @@ const REFERENCES = [
     text: 'Laporan rasmi keputusan pemeriksaan yang disahkan oleh pegawai pemeriksa.',
   },
   {
-    code: 'Pra-JKPAK',
-    title: 'Kompilasi Laporan Pra-JKPAK',
+    code: 'JKPAK',
+    title: 'Laporan Pemeriksaan untuk JKPAK',
     text: 'Ringkasan status aset (baik, rosak, usang, hilang) sebelum pembentangan JKPAK.',
   },
 ];

@@ -5,6 +5,7 @@ import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment, 
 import type { AccessPermission, IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
 import { dataApi } from '@/lib/dataApi';
 import { JAWATAN_ROLES, ROLE_LABELS, ROLE_LABELS_JAWATAN, isRole, normalizeRole, roleIdOf, roleShort, BELUM_DILANTIK } from '@/lib/systemRoles';
+import { rancangPerubahanLokasi } from '@/lib/perananLokasi';
 
 /** Ambang amaran lantikan bakal tamat (hari). */
 const HARI_AMARAN_LUPUT = 60;
@@ -21,7 +22,8 @@ const PERANAN_BOLEH_DITANDA: Array<{
   { id: 'KETUA_PROGRAM', label: 'Ketua Program', ringkas: 'KP', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
   { id: 'PEGAWAI_ASET', label: 'Pegawai Aset', ringkas: 'PA', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
   { id: 'PENOLONG_PEGAWAI_ASET', label: 'Penolong Pegawai Aset', ringkas: 'PPAJ/PPAU', scope: 'DEPARTMENT', nota: 'daftar pegawai & ruang jabatan' },
-  { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi', ringkas: 'PL', scope: 'LOCATION', nota: 'wajib pilih ruang' },
+  { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi', ringkas: 'PL', scope: 'LOCATION', nota: 'mengurus ruang — boleh pilih berbilang' },
+  { id: 'PEMANTAU', label: 'Pemantau / Penyelia Lokasi', ringkas: 'PMT', scope: 'LOCATION', nota: 'atas nama (PIC KEW.PA-7) — baca-sahaja' },
   { id: 'PEMERIKSA', label: 'Pegawai Pemeriksa', ringkas: 'PP', scope: 'GLOBAL', nota: 'wajib tarikh lantikan' },
 ];
 
@@ -40,6 +42,87 @@ const hariKeTamat = (validTo?: string | null): number | null => {
   const tamat = new Date(`${validTo}T23:59:59`).getTime();
   if (Number.isNaN(tamat)) return null;
   return Math.ceil((tamat - Date.now()) / 86_400_000);
+};
+
+/**
+ * Pemilih ruang berbilang bagi peranan ber-skop LOCATION.
+ *
+ * Penyelia Lokasi boleh menyelia beratus ruang (cth. kolej kediaman), jadi satu
+ * dropdown tidak memadai: senarai ini menyimpan semua pilihan sedia ada dan hanya
+ * menukar ruang yang ditanda pengguna.
+ */
+const PemilihLokasiBerbilang: React.FC<{
+  label: string;
+  keterangan: string;
+  lokasi: LocationInfo[];
+  dipilih: string[];
+  onTukar: (senarai: string[]) => void;
+}> = ({ label, keterangan, lokasi, dipilih, onTukar }) => {
+  const [carian, setCarian] = useState('');
+  const dipapar = useMemo(() => {
+    const terpilih = new Set(dipilih);
+    const q = carian.trim().toLowerCase();
+    const asas = q
+      ? lokasi.filter((l) => `${l.kodRuang} ${l.nama} ${l.jabatan}`.toLowerCase().includes(q))
+      : lokasi;
+    const diutamakan = [...asas].sort(
+      (a, b) => Number(terpilih.has(b.id)) - Number(terpilih.has(a.id))
+    );
+    return diutamakan.slice(0, 40);
+  }, [carian, lokasi, dipilih]);
+  const terpilih = new Set(dipilih);
+
+  return (
+    <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="block text-[10px] font-bold text-cyan-900">{label}</label>
+        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800 border border-cyan-200">
+          {dipilih.length} ruang
+        </span>
+      </div>
+      <p className="text-[10px] text-cyan-800">{keterangan}</p>
+      <input
+        type="text"
+        value={carian}
+        onChange={(e) => setCarian(e.target.value)}
+        placeholder="Cari kod ruang / nama / jabatan…"
+        className="w-full rounded-lg border border-cyan-200 px-2 py-1.5 text-[11px] focus:outline-none"
+      />
+      <div className="max-h-40 overflow-y-auto rounded-lg border border-cyan-200 bg-white divide-y divide-slate-100">
+        {dipapar.length === 0 && (
+          <p className="px-2 py-2 text-[10px] font-semibold text-rose-600">
+            Tiada ruang sepadan — daftar ruang di Direktori Lokasi dahulu.
+          </p>
+        )}
+        {dipapar.map((l) => (
+          <label
+            key={l.id}
+            className="flex cursor-pointer items-start gap-2 px-2 py-1.5 text-[11px] hover:bg-cyan-50"
+          >
+            <input
+              type="checkbox"
+              checked={terpilih.has(l.id)}
+              onChange={() =>
+                onTukar(
+                  terpilih.has(l.id) ? dipilih.filter((id) => id !== l.id) : [...dipilih, l.id]
+                )
+              }
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+            />
+            <span className="min-w-0">
+              <span className="block font-mono text-[10px] text-slate-500">{l.kodRuang}</span>
+              <span className="block truncate text-slate-800">{l.nama}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {carian.trim() === '' && lokasi.length > dipapar.length && (
+        <p className="text-[10px] text-slate-500">
+          Memaparkan {dipapar.length} daripada {lokasi.length} ruang — taip untuk mencari.
+        </p>
+      )}
+    </div>
+  );
 };
 
 /** Semua peranan aktif pegawai — tiada pemisahan jawatan/lantikan lagi. */
@@ -208,7 +291,11 @@ export default function DirektoriSection({
   const [perananTanda, setPerananTanda] = useState<Record<string, boolean>>({});
   const [ppMula, setPpMula] = useState(hariIni());
   const [ppTamat, setPpTamat] = useState('');
-  const [plLokasi, setPlLokasi] = useState('');
+  /**
+   * Ruang bagi peranan ber-skop LOCATION (PENYELIA_LOKASI, PEMANTAU) — satu pegawai
+   * boleh memegang berbilang ruang (cth. penyelia kolej kediaman: 300+ ruang).
+   */
+  const [lokasiPeranan, setLokasiPeranan] = useState<Record<string, string[]>>({});
   const [ralatPeranan, setRalatPeranan] = useState('');
 
   // Capaian berkesan (PBAC) bagi pegawai yang sedang dilihat
@@ -260,6 +347,13 @@ export default function DirektoriSection({
 
   const [formError, setFormError] = useState('');
 
+  /** Ruang untuk pemilih peranan — jabatan pegawai diutamakan, seluruh direktori kekal boleh dicari. */
+  const lokasiUntukPeranan = useMemo(() => {
+    const senarai = locations ?? [];
+    const dept = formData.dept;
+    return [...senarai].sort((a, b) => Number(b.jabatan === dept) - Number(a.jabatan === dept));
+  }, [locations, formData.dept]);
+
   const copyToClipboard = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -273,7 +367,7 @@ export default function DirektoriSection({
     setPerananTanda({});
     setPpMula(hariIni());
     setPpTamat('');
-    setPlLokasi('');
+    setLokasiPeranan({});
     setRalatPeranan('');
   };
 
@@ -295,8 +389,12 @@ export default function DirektoriSection({
       setPpMula(pp?.validFrom ?? hariIni());
       setPpTamat(pp?.validTo ?? '');
 
-      const pl = aktif.find((item) => item.roleId === 'PENYELIA_LOKASI');
-      setPlLokasi(pl?.scopeId ?? '');
+      const petaLokasi: Record<string, string[]> = {};
+      aktif.forEach((item) => {
+        if (item.scopeType !== 'LOCATION' || !item.scopeId) return;
+        petaLokasi[item.roleId] = [...(petaLokasi[item.roleId] ?? []), item.scopeId];
+      });
+      setLokasiPeranan(petaLokasi);
     } catch {
       // Senarai lantikan gagal dibaca — borang maklumat masih boleh disimpan.
     }
@@ -326,47 +424,68 @@ export default function DirektoriSection({
       setRalatPeranan('Sila tetapkan tarikh lantikan Pegawai Pemeriksa.');
       return false;
     }
-    if (perananTanda.PENYELIA_LOKASI && !plLokasi) {
-      setRalatPeranan('Sila pilih ruang bagi Penyelia Lokasi.');
+    const perananLokasi = PERANAN_BOLEH_DITANDA.filter(
+      (opsi) => opsi.scope === 'LOCATION' && perananTanda[opsi.id]
+    );
+    const lokasiTiada = perananLokasi.find((opsi) => (lokasiPeranan[opsi.id] ?? []).length === 0);
+    if (lokasiTiada) {
+      setRalatPeranan(`Sila pilih sekurang-kurangnya satu ruang bagi ${lokasiTiada.ringkas}.`);
       return false;
     }
 
     // Pertukaran jabatan menjadikan skop lama tidak sah — lantikan berjabatan mesti dicipta semula.
     const jabatanBerubah = Boolean(jabatanLama && jabatanLama !== jabatan);
-    const skopUntuk = (roleId: string) => {
-      const opsi = PERANAN_BOLEH_DITANDA.find((item) => item.id === roleId);
-      if (!opsi) return { scopeType: 'DEPARTMENT' as RoleScopeType, scopeId: jabatan as string | undefined };
-      if (opsi.scope === 'LOCATION') return { scopeType: opsi.scope, scopeId: plLokasi || undefined };
-      if (opsi.scope === 'DEPARTMENT') return { scopeType: opsi.scope, scopeId: jabatan };
-      return { scopeType: opsi.scope, scopeId: undefined };
-    };
-
     const berubah = (sedia: RoleAssignment, roleId: string) => {
       const opsi = PERANAN_BOLEH_DITANDA.find((item) => item.id === roleId);
       if (jabatanBerubah && opsi?.scope === 'DEPARTMENT') return true;
-      if (roleId === 'PENYELIA_LOKASI') return (sedia.scopeId ?? '') !== plLokasi;
       if (roleId === 'PEMERIKSA') return sedia.validFrom !== ppMula || (sedia.validTo ?? '') !== ppTamat;
       return false;
     };
 
     for (const sedia of lantikanSedia) {
-      const ditanda = Boolean(perananTanda[sedia.roleId]);
-      if (!ditanda || berubah(sedia, sedia.roleId)) {
+      if (!perananTanda[sedia.roleId]) {
         await dataApi.roleAssignments.end(sedia.id);
       }
     }
 
+    // Peranan ber-skop ruang diselaraskan per ruang: hanya ruang yang dinyah-tanda ditamatkan,
+    // supaya penyelia berbilang ruang (cth. 300+ ruang kolej kediaman) tidak terpadam.
+    const lokasiSedia = lantikanSedia.filter(
+      (item) => PERANAN_BOLEH_DITANDA.find((opsi) => opsi.id === item.roleId)?.scope === 'LOCATION'
+    );
+    const rancanganLokasi = rancangPerubahanLokasi(
+      lokasiSedia.map((item) => ({ id: item.id, roleId: item.roleId, scopeId: item.scopeId ?? null })),
+      Object.fromEntries(
+        perananLokasi.map((opsi) => [
+          opsi.id,
+          perananTanda[opsi.id] ? lokasiPeranan[opsi.id] ?? [] : [],
+        ])
+      )
+    );
+    for (const lantikanId of rancanganLokasi.tamat) {
+      await dataApi.roleAssignments.end(lantikanId);
+    }
+    for (const tambah of rancanganLokasi.tambah) {
+      await dataApi.roleAssignments.create({
+        officerId,
+        role: tambah.roleId,
+        scopeType: 'LOCATION',
+        scopeId: tambah.scopeId,
+        notes: 'Ditetapkan melalui Direktori Pegawai',
+      });
+    }
+
     for (const opsi of PERANAN_BOLEH_DITANDA) {
-      if (!perananTanda[opsi.id]) continue;
+      if (!perananTanda[opsi.id] || opsi.scope === 'LOCATION') continue;
+
       const sedia = lantikanSedia.find((item) => item.roleId === opsi.id);
       if (sedia && !berubah(sedia, opsi.id)) continue;
 
-      const skop = skopUntuk(opsi.id);
       await dataApi.roleAssignments.create({
         officerId,
         role: opsi.id,
-        scopeType: skop.scopeType,
-        scopeId: skop.scopeId,
+        scopeType: opsi.scope,
+        scopeId: opsi.scope === 'DEPARTMENT' ? jabatan : undefined,
         validFrom: opsi.id === 'PEMERIKSA' ? ppMula : undefined,
         validTo: opsi.id === 'PEMERIKSA' ? ppTamat || undefined : undefined,
         notes: 'Ditetapkan melalui Direktori Pegawai',
@@ -534,8 +653,11 @@ export default function DirektoriSection({
       setTabDialog('peranan');
       return;
     }
-    if (perananTanda.PENYELIA_LOKASI && !plLokasi) {
-      setRalatPeranan('Sila pilih ruang bagi Penyelia Lokasi.');
+    const lokasiTiada = PERANAN_BOLEH_DITANDA.filter(
+      (opsi) => opsi.scope === 'LOCATION' && perananTanda[opsi.id]
+    ).find((opsi) => (lokasiPeranan[opsi.id] ?? []).length === 0);
+    if (lokasiTiada) {
+      setRalatPeranan(`Sila pilih sekurang-kurangnya satu ruang bagi ${lokasiTiada.ringkas}.`);
       setTabDialog('peranan');
       return;
     }
@@ -772,32 +894,24 @@ export default function DirektoriSection({
         </div>
       )}
 
-      {perananTanda.PENYELIA_LOKASI && (
-        <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 p-3">
-          <label className="mb-1 block text-[10px] font-bold text-cyan-900">
-            Ruang Dipertanggungjawabkan *
-          </label>
-          <select
-            value={plLokasi}
-            onChange={(e) => setPlLokasi(e.target.value)}
-            className="w-full rounded-lg border border-cyan-200 px-2 py-1.5 text-[11px] focus:outline-none"
-          >
-            <option value="">— Pilih ruang —</option>
-            {locations
-              .filter((l) => !formData.dept || l.jabatan === formData.dept)
-              .map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.kodRuang} — {l.nama}
-                </option>
-              ))}
-          </select>
-          {locations.filter((l) => !formData.dept || l.jabatan === formData.dept).length === 0 && (
-            <p className="mt-1 text-[10px] font-semibold text-rose-600">
-              Tiada ruang berdaftar bagi jabatan ini — daftar di Direktori Lokasi dahulu.
-            </p>
-          )}
-        </div>
-      )}
+      {PERANAN_BOLEH_DITANDA.filter(
+        (opsi) => opsi.scope === 'LOCATION' && perananTanda[opsi.id]
+      ).map((opsi) => (
+        <PemilihLokasiBerbilang
+          key={opsi.id}
+          label={`${opsi.ringkas} · Ruang Dipertanggungjawabkan *`}
+          keterangan={
+            opsi.id === 'PEMANTAU'
+              ? 'Nama dicetak sebagai PIC pada KEW.PA-7; akses baca-sahaja (tiada kemaskini aset).'
+              : 'Pegawai ini boleh mengurus ruang yang dipilih. Boleh pilih berbilang ruang.'
+          }
+          lokasi={lokasiUntukPeranan}
+          dipilih={lokasiPeranan[opsi.id] ?? []}
+          onTukar={(senarai) =>
+            setLokasiPeranan((prev) => ({ ...prev, [opsi.id]: senarai }))
+          }
+        />
+      ))}
 
       {ralatPeranan && <p className="text-[11px] font-semibold text-rose-600">{ralatPeranan}</p>}
     </div>
@@ -1398,7 +1512,7 @@ export default function DirektoriSection({
                     </label>
                     <select
                       value={formData.dept}
-                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); setPlLokasi(''); }}
+                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); }}
                       className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono font-medium"
                     >
                       <option value="">— Pilih Jabatan —</option>
@@ -1665,7 +1779,7 @@ export default function DirektoriSection({
                     </label>
                     <select
                       value={formData.dept}
-                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); setPlLokasi(''); }}
+                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); }}
                       className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono font-medium"
                     >
                       <option value="">— Pilih Jabatan —</option>

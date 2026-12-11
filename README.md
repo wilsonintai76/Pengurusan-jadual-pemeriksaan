@@ -668,13 +668,38 @@ Peranan diberi melalui **kotak tanda** dalam dialog pegawai — tab **Peranan & 
 | Peranan | Skop automatik | Syarat tambahan |
 | --- | --- | --- |
 | KJ/KU · KP · PA · PPAJ/PPAU | Jabatan/unit pegawai | — |
-| Penyelia Lokasi (PL) | Ruang (LOCATION) | wajib pilih ruang |
+| Penyelia Lokasi (PL) | Ruang (LOCATION) | wajib pilih ≥1 ruang; **boleh berbilang ruang** |
+| Pemantau / Penyelia Lokasi (Atas Nama) (PMT) | Ruang (LOCATION) | wajib pilih ≥1 ruang; **baca-sahaja** |
 | Pegawai Pemeriksa (PP) | Global (rakan silang) | wajib tarikh lantikan; tamat lalai 24 bulan |
 
 Menyimpan dialog akan **menyelaraskan** `role_assignments`: lantikan yang tidak ditanda atau berubah
 ditamatkan, yang baharu dicipta (termasuk pembaharuan PP apabila tarikh diubah). Polisi skop turut
 dikuatkuasakan pada Worker — `POST /api/role-assignments` memulangkan `400 SCOPE_NOT_ALLOWED` bagi
 kombinasi peranan/skop yang tidak dibenarkan.
+
+**Peranan ber-skop ruang diselaraskan per ruang** (`lib/perananLokasi.ts`): hanya ruang yang
+dinyah-tanda ditamatkan, ruang baharu ditambah. Ini perlu kerana seorang penyelia boleh memegang
+beratus ruang (cth. penyelia kolej kediaman UPKK: 318 ruang) — menyimpan dialog tidak lagi
+menamatkan lantikan ruang lain yang tidak disentuh.
+
+#### Pengarah / TPA / TPSA — PIC "atas nama"
+
+Pengarah, Timbalan Pengarah Akademik (TPA) dan Timbalan Pengarah Sokongan Akademik (TPSA) lazimnya
+**dinamakan** sebagai Penyelia Lokasi (PIC) pada KEW.PA-7 tetapi tugas pengurusan aset dibuat oleh
+PPAJ/PPAU unit berkenaan. Untuk kes ini gunakan peranan **PMT (Pemantau / Penyelia Lokasi Atas
+Nama)**:
+
+| Langkah | Tindakan |
+| --- | --- |
+| 1 | **Direktori Pegawai → Daftar Pegawai Baru**; jabatan/unit: `PENGARAH` (*Pejabat Pengarah*) untuk Pengarah, atau unit pengurusan (cth. `UPA`) untuk TPA/TPSA |
+| 2 | Tab **Peranan** → tanda **PMT** dan pilih ruang yang dipertanggungjawabkan (boleh berbilang; cari mengikut kod/nama/jabatan) |
+| 3 | Simpan — nama pegawai kini boleh dipilih sebagai *Pegawai Bertanggungjawab / Pengesah* dalam KEW.PA-7, tetapi **tiada** kebenaran `lokasi.urus`, `kewpa7.muatnaik` atau `jadual.urus` |
+
+Akses navigasi PMT terhad kepada **Utama** dan **Laporan Pemeriksaan** (Kompilasi untuk JKPAK)
+sahaja (`TAB_PEMANTAU` dalam `src/App.tsx`).
+Pegawai yang turut memegang peranan pengurusan (PL/KJ-KU/PPAJ/Pentadbir) **tidak** disekat — cth.
+Pengarah yang benar-benar mengurus ruang Pejabat Pengarah boleh ditanda **PL** (bukan PMT) supaya
+boleh mengemas kini aset dan memuat naik KEW.PA-7.
 
 Selepas **Daftar & Jana Kredensial** berjaya, data borang **dikekalkan** (nama, jabatan, tanda
 peranan) dan panel kredensial kekal terbuka supaya pentadbir boleh menyalin nama pengguna/kata

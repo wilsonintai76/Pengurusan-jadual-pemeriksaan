@@ -252,6 +252,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Peranan PEMANTAU (PIC atas nama) + jabatan Pejabat Pengarah.
+    const pemantauRole = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM roles WHERE id = \'PEMANTAU\'"',
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*1/.test(pemantauRole)) {
+      console.log('\u25b8 Migrasi: peranan PEMANTAU & Pejabat Pengarah\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-11-peranan-pemantau.sql'
+      );
+    }
+
     console.log('▶ Migrasi skema D1 (remote)…');
     run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql'

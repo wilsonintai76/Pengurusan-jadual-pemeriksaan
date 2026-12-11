@@ -52,6 +52,13 @@ describe('resolvePermissions', () => {
     expect(hasil).toContain('jadual.urus');
   });
 
+  it('Pemantau hanya menerima kebenaran asas (PIC atas nama)', () => {
+    const hasil = kunci([{ roleId: 'PEMANTAU', scopeType: 'LOCATION', scopeId: 'LOK-01' }]);
+    expect(hasil).toEqual([...BASE_PERMISSIONS]);
+    expect(hasil).not.toContain('lokasi.urus');
+    expect(hasil).not.toContain('kewpa7.muatnaik');
+  });
+
   it('peranan tanpa pemetaan hanya menerima kebenaran asas', () => {
     expect(kunci([{ roleId: 'PENSYARAH', scopeType: 'DEPARTMENT', scopeId: 'JKM' }])).toEqual([
       ...BASE_PERMISSIONS,

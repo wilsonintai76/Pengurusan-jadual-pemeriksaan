@@ -59,6 +59,9 @@ const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   ],
   PENOLONG_PEGAWAI_ASET: ['lokasi.urus', 'kewpa7.muatnaik', 'jadual.urus', 'pegawai.urus'],
   PENYELIA_LOKASI: ['lokasi.urus', 'kewpa7.muatnaik', 'jadual.urus'],
+  // Pemantau dinamakan sebagai PIC pada KEW.PA-7 tetapi tidak mengurus aset:
+  // tiada kebenaran tambahan (hanya kebenaran asas `lihat`).
+  PEMANTAU: [],
   PEMERIKSA: ['jadual.tuntut', 'pemeriksaan.sah'],
   KETUA_PROGRAM: [],
   PEGAWAI_ASET: [],

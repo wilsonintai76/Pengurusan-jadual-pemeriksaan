@@ -88,11 +88,11 @@ export default function SidebarNav({
         },
         {
           id: 'praJkpak',
-          label: 'Kompilasi Pra-JKPAK',
+          label: 'Laporan Pemeriksaan',
           icon: FileSignature,
           badge: praJkpakCount > 0 ? praJkpakCount : null,
           badgeColor: 'bg-amber-400 text-slate-950',
-          description: 'Kertas Mesyuarat',
+          description: 'Kompilasi untuk JKPAK',
         },
       ],
     },

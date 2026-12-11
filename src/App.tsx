@@ -51,6 +51,9 @@ import ForcePasswordModal from '@/components/modals/ForcePasswordModal';
 /** Tab yang dibenarkan untuk PELAWAT (pengurusan tertinggi, baca-sahaja). */
 const TAB_PELAWAT = ['home', 'praJkpak', 'pekeliling', 'lokasi', 'jabatan', 'direktori'];
 
+/** Pemantau (PIC "atas nama"): papan pemuka Utama + Laporan Pemeriksaan (JKPAK). */
+const TAB_PEMANTAU = ['home', 'praJkpak'];
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
@@ -271,7 +274,7 @@ export default function App() {
   }, [isSystemAdmin, myAssignments]);
 
   /**
-   * PELAWAT (pengurusan tertinggi) — baca-sahaja: dashboard & kompilasi Pra-JKPAK sahaja.
+   * PELAWAT (pengurusan tertinggi) — baca-sahaja: dashboard & Laporan Pemeriksaan (JKPAK) sahaja.
    */
   const isPelawat = useMemo(() => {
     if (String(currentUser?.role ?? '').includes('Pelawat')) return true;
@@ -290,6 +293,33 @@ export default function App() {
       setActiveTab('home');
     }
   }, [isPelawat, activeTab]);
+
+  /**
+   * PEMANTAU (Pengarah / TPA / TPSA yang dinamakan PIC "atas nama") — hanya papan pemuka
+   * **Utama**: nama mereka dicetak pada KEW.PA-7 tetapi tiada tugas operasi dalam sistem.
+   * Pegawai yang juga memegang peranan pengurusan (PL / KJ/KU / PPAJ) tidak disekat.
+   */
+  const isPemantau = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const aktif = (assignment: RoleAssignment) =>
+      assignment.status === 'AKTIF' &&
+      assignment.validFrom <= today &&
+      (!assignment.validTo || assignment.validTo >= today);
+    const memantau =
+      String(currentUser?.role ?? '').includes('Pemantau') ||
+      myAssignments.some((assignment) => assignment.roleId === 'PEMANTAU' && aktif(assignment));
+    if (!memantau) return false;
+    const mengurus = ['PENYELIA_LOKASI', 'KETUA_JABATAN', 'PENOLONG_PEGAWAI_ASET', 'PENTADBIR_SISTEM'];
+    return !myAssignments.some(
+      (assignment) => mengurus.includes(assignment.roleId) && aktif(assignment)
+    );
+  }, [myAssignments, currentUser?.role]);
+
+  useEffect(() => {
+    if (isPemantau && !TAB_PEMANTAU.includes(activeTab)) {
+      setActiveTab('home');
+    }
+  }, [isPemantau, activeTab]);
 
   /**
    * Laporan KEW.PA-11 hanya boleh diisi oleh Pegawai Pemeriksa yang ditugaskan
@@ -896,7 +926,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     link.download = `Kompilasi_Pra_JKPAK_POLIKU_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    showToast('Fail CSV Kompilasi Pra-JKPAK berjaya dimuat turun.', 'success');
+    showToast('Fail CSV Laporan Pemeriksaan (JKPAK) berjaya dimuat turun.', 'success');
   };
 
   const praJkpakCount = schedules.filter((s) => s.status === 'Selesai' && s.laporanPraJkpak).length;
@@ -960,7 +990,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
         isAdmin={isSystemAdmin}
-        allowedTabs={isPelawat ? TAB_PELAWAT : undefined}
+        allowedTabs={isPelawat ? TAB_PELAWAT : isPemantau ? TAB_PEMANTAU : undefined}
         tahunSesi={settings.sesiTahun}
         onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
         praJkpakCount={praJkpakCount}
@@ -1308,7 +1338,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
         isAdmin={isSystemAdmin}
-        allowedTabs={isPelawat ? TAB_PELAWAT : undefined}
+        allowedTabs={isPelawat ? TAB_PELAWAT : isPemantau ? TAB_PEMANTAU : undefined}
         onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
         praJkpakCount={praJkpakCount}
         onOpenClaimModal={() => {

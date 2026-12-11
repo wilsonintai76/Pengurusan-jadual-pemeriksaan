@@ -137,6 +137,7 @@ export type SystemRole =
   | 'Pegawai Aset (PA)'
   | 'Penolong Pegawai Aset Jabatan/Unit (PPAJ/PPAU)'
   | 'Penyelia Lokasi (PL)'
+  | 'Pemantau / Penyelia Lokasi (Atas Nama)'
   | 'Pegawai Pemeriksa (PP)'
   | 'Pentadbir Sistem'
   | 'Pelawat Pengurusan (Baca-Sahaja)'

@@ -6,6 +6,8 @@ describe('bolehJadiPenjagaRuang', () => {
     expect(bolehJadiPenjagaRuang({ role: 'Penyelia Lokasi (PL)' })).toBe(true);
     expect(bolehJadiPenjagaRuang({ role: 'Ketua Jabatan / Unit (KJ/KU)' })).toBe(true);
     expect(bolehJadiPenjagaRuang({ role: 'PENYELIA_LOKASI' })).toBe(true);
+    expect(bolehJadiPenjagaRuang({ role: 'Pemantau / Penyelia Lokasi (Atas Nama)' })).toBe(true);
+    expect(bolehJadiPenjagaRuang({ role: 'PEMANTAU' })).toBe(true);
   });
 
   it('menolak peranan yang bukan penjaga ruang', () => {

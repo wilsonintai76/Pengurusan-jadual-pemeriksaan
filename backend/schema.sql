@@ -353,6 +353,7 @@ INSERT INTO roles (id, nama, scope_type, default_tenure_months, keterangan) VALU
   ('PEGAWAI_ASET', 'Pegawai Aset (PA)', 'DEPARTMENT', NULL, 'Pegawai aset jabatan/unit pemilik aset.'),
   ('PENOLONG_PEGAWAI_ASET', 'Penolong Pegawai Aset Jabatan/Unit (PPAJ/PPAU)', 'DEPARTMENT', NULL, 'Penolong pegawai aset jabatan/unit pemilik aset.'),
   ('PENYELIA_LOKASI', 'Penyelia Lokasi (PL)', 'LOCATION', NULL, 'Pegawai penjaga/pengawal ruang aset (KEW.PA-7).'),
+  ('PEMANTAU', 'Pemantau / Penyelia Lokasi (Atas Nama)', 'LOCATION', NULL, 'Pegawai dinamakan sebagai PIC/Penyelia Lokasi pada KEW.PA-7 tetapi tidak mengurus aset (baca-sahaja) — cth. Pengarah, TPA, TPSA, KJ/KU yang diwakilkan.'),
   ('PEMERIKSA', 'Pegawai Pemeriksa (PP)', 'GLOBAL', 24, 'LANTIKAN pemeriksa fizikal aset (1PP AM 2.4). Tempoh 2 tahun, boleh diperbaharui.'),
   ('PENTADBIR_SISTEM', 'Pentadbir Sistem', 'GLOBAL', NULL, 'Pentadbir sistem (superadmin) — unit SISTEM, bukan unit operasi.'),
   ('PELAWAT', 'Pelawat Pengurusan (Baca-Sahaja)', 'GLOBAL', NULL, 'Pengurusan tertinggi (Pengarah/Timbalan Pengarah): akses baca-sahaja kepada dashboard & kompilasi Pra-JKPAK.')
@@ -375,6 +376,7 @@ INSERT INTO role_category (role_id, kategori) VALUES
   ('PEGAWAI_ASET', 'JAWATAN'),
   ('PENOLONG_PEGAWAI_ASET', 'JAWATAN'),
   ('PENYELIA_LOKASI', 'JAWATAN'),
+  ('PEMANTAU', 'JAWATAN'),
   ('PEMERIKSA', 'LANTIKAN'),
   ('PENTADBIR_SISTEM', 'LANTIKAN'),
   ('PELAWAT', 'LANTIKAN')
@@ -835,6 +837,9 @@ CREATE TABLE IF NOT EXISTS department_settings (
 INSERT INTO departments (id, nama, cross_partner_id)
 SELECT 'SISTEM', 'Pentadbiran Sistem (Bukan Unit Operasi)', NULL
 WHERE NOT EXISTS (SELECT 1 FROM departments WHERE id = 'SISTEM');
+
+INSERT OR IGNORE INTO departments (id, nama) VALUES
+  ('PENGARAH', 'Pejabat Pengarah');
 
 INSERT INTO department_settings (department_id, is_operational, keterangan)
 VALUES ('SISTEM', 0, 'Akaun pentadbir sistem; dikecualikan daripada pasangan silang dan penjanaan kitaran.')

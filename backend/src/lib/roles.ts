@@ -52,6 +52,13 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
     defaultTenureMonths: null,
     kategori: 'JAWATAN',
   },
+  {
+    id: 'PEMANTAU',
+    nama: 'Pemantau / Penyelia Lokasi (Atas Nama)',
+    scopeType: 'LOCATION',
+    defaultTenureMonths: null,
+    kategori: 'JAWATAN',
+  },
 
   // --- LANTIKAN: kuasa bertempoh, boleh 0..n per pegawai ---
   {
@@ -97,6 +104,11 @@ const LEGACY_ROLE_MAP: Record<string, string> = {
   'penyelia lokasi': 'PENYELIA_LOKASI',
   'penyelia lokasi (pl)': 'PENYELIA_LOKASI',
   pl: 'PENYELIA_LOKASI',
+  pemantau: 'PEMANTAU',
+  'pemantau / penyelia lokasi (atas nama)': 'PEMANTAU',
+  'penyelia lokasi (atas nama)': 'PEMANTAU',
+  'pemantau (atas nama)': 'PEMANTAU',
+  pmt: 'PEMANTAU',
   'penolong pegawai aset': 'PENOLONG_PEGAWAI_ASET',
   'penolong pegawai aset jabatan/unit': 'PENOLONG_PEGAWAI_ASET',
   'penolong pegawai aset jabatan/unit (ppaj/ppau)': 'PENOLONG_PEGAWAI_ASET',
