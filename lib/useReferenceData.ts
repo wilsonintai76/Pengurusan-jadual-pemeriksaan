@@ -52,11 +52,15 @@ const isAssignableOfficer = (officer: UserSession): boolean =>
 /**
  * Pegawai dimuatkan segar setiap kali komponen dipasang — tiada cache modul —
  * supaya perubahan lantikan di Direktori Pegawai tidak meninggalkan label lapuk.
+ *
+ * `aktif` membolehkan pemanggil (cth. modal KEW.PA-7) memuat semula senarai setiap kali
+ * ia dibuka, supaya pegawai yang baru didaftarkan dalam sesi sebelumnya terus muncul.
  */
-export function useOfficers(): UserSession[] {
+export function useOfficers(aktif = true): UserSession[] {
   const [officers, setOfficers] = useState<UserSession[]>([]);
 
   useEffect(() => {
+    if (!aktif) return;
     let active = true;
     dataApi.officers
       .list()
@@ -70,7 +74,7 @@ export function useOfficers(): UserSession[] {
     return () => {
       active = false;
     };
-  }, []);
+  }, [aktif]);
 
   return officers;
 }

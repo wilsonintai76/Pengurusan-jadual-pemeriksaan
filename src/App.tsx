@@ -519,7 +519,14 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
   };
 
   // KEW.PA-7 Extraction & Edge D1 Save Handler
-  const handleSaveKewpa7Record = (record: Kewpa7Record, createdLocation?: LocationInfo) => {
+  /**
+   * Simpan KEW.PA-7 ke D1. Ralat **ditolak** kepada pemanggil (modal) supaya borang tidak
+   * ditutup dan data semakan kekal untuk dicuba semula.
+   */
+  const handleSaveKewpa7Record = async (
+    record: Kewpa7Record,
+    createdLocation?: LocationInfo
+  ): Promise<void> => {
     if (createdLocation) {
       const assetPayload = (record.senaraiAset || []).map((asset) => ({
         noSiriPendaftaran: asset.noSiriPendaftaran,
@@ -544,22 +551,20 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
       // Pelayan melakukan upsert ikut kod lokasi: muat naik semula menimpa ruang sedia ada
       // (nama, bangunan/aras, aset, penyelia) tanpa mencipta ruang pendua.
-      dataApi.locations
-        .create(locationPayload as LocationInfo)
-        .then((saved) => {
-          setLocations((prev) => {
-            const exists = prev.some((item) => item.id === saved.id);
-            return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
-          });
-          return dataApi.locations.replaceAssets(saved.id, assetPayload).then(() => saved);
-        })
-        .then((saved) =>
-          record.r2Key
-            ? dataApi.kewpa7.linkDocument(record.r2Key, saved.id).catch(() => undefined)
-            : undefined
-        )
-        .then(() => reloadFromD1())
-        .catch((error: Error) => showToast(`Gagal menyimpan lokasi: ${error.message}`, 'error'));
+      const saved = await dataApi.locations.create(locationPayload as LocationInfo);
+      setLocations((prev) => {
+        const exists = prev.some((item) => item.id === saved.id);
+        return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
+      });
+
+      await dataApi.locations.replaceAssets(saved.id, assetPayload);
+
+      if (record.r2Key) {
+        await dataApi.kewpa7.linkDocument(record.r2Key, saved.id).catch(() => undefined);
+      }
+
+      // Muat semula senarai — kegagalan di sini tidak bermakna simpanan gagal.
+      await reloadFromD1().catch(() => undefined);
     }
 
     addAuditLog({

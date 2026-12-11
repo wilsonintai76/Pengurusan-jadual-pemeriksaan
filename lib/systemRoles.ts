@@ -126,3 +126,44 @@ export function roleShort(value?: string | null): string {
 export function isRole(value: string | null | undefined, roleId: string): boolean {
   return roleIdOf(value) === roleId;
 }
+
+/**
+ * Peranan yang layak menjadi **Pegawai Bertanggungjawab / Pengesah KEW.PA-7**:
+ * Penyelia Lokasi (PL) dan Ketua Jabatan / Unit (KJ/KU). Peranan lain (PPAJ/PPAU,
+ * Pegawai Aset, Pemeriksa, Pelawat, Pentadbir) bukan penjaga ruang.
+ */
+export const PENJAGA_RUANG_ROLE_IDS = ['PENYELIA_LOKASI', 'KETUA_JABATAN'] as const;
+
+/** Benar jika pegawai memegang salah satu peranan penjaga ruang (aktif). */
+export function bolehJadiPenjagaRuang(pegawai: {
+  role?: string | null;
+  roles?: Array<{ roleId?: string | null; roleName?: string | null }>;
+}): boolean {
+  return perananPenjagaRuang(pegawai) !== null;
+}
+
+/**
+ * Label peranan penjaga ruang yang dipegang pegawai (Penyelia Lokasi diutamakan).
+ * `null` jika pegawai tidak layak — label ini digunakan dalam pemilih KEW.PA-7 supaya
+ * jawatan yang dipaparkan ialah peranan yang membenarkan pelantikan, bukan jawatan utama.
+ */
+export function perananPenjagaRuang(pegawai: {
+  role?: string | null;
+  roles?: Array<{ roleId?: string | null; roleName?: string | null }>;
+}): string | null {
+  const dipegang = new Set<string>();
+  const rekod = (nilai?: string | null) => {
+    const id = roleIdOf(nilai);
+    if (id) dipegang.add(id);
+  };
+
+  pegawai.roles?.forEach((peranan) => {
+    rekod(peranan.roleId);
+    rekod(peranan.roleName);
+  });
+  rekod(pegawai.role);
+
+  if (dipegang.has('PENYELIA_LOKASI')) return 'Penyelia Lokasi (PL)';
+  if (dipegang.has('KETUA_JABATAN')) return 'Ketua Jabatan / Unit (KJ/KU)';
+  return null;
+}

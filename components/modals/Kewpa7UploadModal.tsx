@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Upload, Sparkles, CheckCircle2, AlertCircle, AlertTriangle, ShieldAlert, X, Plus, Trash2, Edit3, Database, Building, UserCheck, Layers, RefreshCw, Users } from 'lucide-react';
 import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab, Kewpa7Isu, Kewpa7StatusSemakan } from '@/lib/types';
 import { useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
+import { bolehJadiPenjagaRuang, perananPenjagaRuang } from '@/lib/systemRoles';
 import { KEWPA7_EXTRACT_URL } from '@/lib/apiConfig';
 import { authHeaders } from '@/lib/authClient';
 import { dataApi, type IssuedCredentials } from '@/lib/dataApi';
@@ -11,7 +12,11 @@ interface Kewpa7UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserSession | null;
-  onSaveKewpa7Record: (record: Kewpa7Record, createdLocation?: LocationInfo) => void;
+  /**
+   * Menyimpan KEW.PA-7 ke D1. **Mesti** menolak (reject) apabila penulisan gagal supaya
+   * modal kekal terbuka dan data borang boleh dicuba semula.
+   */
+  onSaveKewpa7Record: (record: Kewpa7Record, createdLocation?: LocationInfo) => Promise<void>;
   initialRecord?: Kewpa7Record | null;
 }
 
@@ -23,7 +28,24 @@ export default function Kewpa7UploadModal({
   initialRecord,
 }: Kewpa7UploadModalProps) {
   const departments = useDepartments();
-  const officers = useOfficers();
+  // Dimuat semula setiap kali modal dibuka: pegawai yang didaftarkan dalam sesi/modal
+  // sebelumnya (cth. lokasi pertama PDF berbilang lokasi) terus boleh dipilih.
+  const officers = useOfficers(isOpen);
+  /**
+   * Pegawai yang didaftarkan dalam modal ini. `useOfficers()` tidak segera memuat semula
+   * selepas pendaftaran, jadi senarai ini digabungkan supaya lokasi seterusnya dalam
+   * PDF yang sama boleh memilih pegawai tersebut tanpa menunggu muat semula.
+   */
+  const [pegawaiBaharu, setPegawaiBaharu] = useState<UserSession[]>([]);
+  /** Senarai pegawai untuk pemilih: direktori + pegawai yang baru didaftarkan. */
+  const semuaPegawai = useMemo(() => {
+    const peta = new Map<string, UserSession>();
+    const kunci = (officer: UserSession) =>
+      (officer.id || officer.email || officer.name).trim().toLowerCase();
+    officers.forEach((officer) => peta.set(kunci(officer), officer));
+    pegawaiBaharu.forEach((officer) => peta.set(kunci(officer), officer));
+    return Array.from(peta.values());
+  }, [officers, pegawaiBaharu]);
   const [step, setStep] = useState<'upload' | 'extracting' | 'review'>(
     initialRecord ? 'review' : 'upload'
   );
@@ -72,6 +94,39 @@ export default function Kewpa7UploadModal({
   const ingatOfficer = (officer: UserSession) => {
     const key = officer.name.trim().toLowerCase();
     if (key) officerBaruRef.current.set(key, officer);
+    // Simpan dalam state juga supaya pemilih pegawai (select) segera menunjukkannya.
+    setPegawaiBaharu((semasa) => {
+      const id = (officer.id || officer.email || officer.name).trim().toLowerCase();
+      if (semasa.some((item) => (item.id || item.email || item.name).trim().toLowerCase() === id)) {
+        return semasa;
+      }
+      return [...semasa, officer];
+    });
+  };
+  /** Fail terakhir yang gagal diekstrak — membolehkan cubaan semula tanpa memilih fail lagi. */
+  const failTerakhirRef = useRef<File | null>(null);
+  const [failGagal, setFailGagal] = useState<string>('');
+
+  /**
+   * Cari pegawai sedia ada mengikut nama — digunakan apabila pendaftaran gagal kerana
+   * nama itu sudah wujud (percubaan simpan sebelumnya berjaya separa).
+   */
+  const cariPegawaiMengikutNama = async (nama: string): Promise<UserSession | null> => {
+    const kunci = nama.trim().toLowerCase();
+    if (!kunci) return null;
+
+    const diingati = officerBaruRef.current.get(kunci);
+    if (diingati) return diingati;
+
+    const dariSenarai = semuaPegawai.find((officer) => officer.name.trim().toLowerCase() === kunci);
+    if (dariSenarai) return dariSenarai;
+
+    try {
+      const segar = await dataApi.officers.list();
+      return segar.find((officer) => officer.name.trim().toLowerCase() === kunci) ?? null;
+    } catch {
+      return null;
+    }
   };
 
   // Extracted Data State
@@ -86,22 +141,29 @@ export default function Kewpa7UploadModal({
   );
 
   // Pegawai Bertanggungjawab dipilih daripada Direktori Pegawai, dikumpul ikut jabatan.
+  // Hanya peranan penjaga ruang (Penyelia Lokasi / Ketua Jabatan) layak mengesahkan KEW.PA-7;
+  // pegawai yang baru didaftarkan oleh modal ini sentiasa disenaraikan.
   const officerGroups = useMemo(() => {
+    const baruSesi = new Set(pegawaiBaharu.map((officer) => officer.name.trim().toLowerCase()));
+    const layak = semuaPegawai.filter(
+      (officer) =>
+        bolehJadiPenjagaRuang(officer) || baruSesi.has(officer.name.trim().toLowerCase())
+    );
     const groups = departments
       .map((dept) => ({
         id: dept.id,
         label: `${dept.id} — ${dept.name}`,
-        people: officers.filter((officer) => officer.dept === dept.id),
+        people: layak.filter((officer) => officer.dept === dept.id),
       }))
       .filter((group) => group.people.length > 0);
 
     const known = new Set(departments.map((dept) => dept.id));
-    const others = officers.filter((officer) => !known.has(officer.dept));
+    const others = layak.filter((officer) => !known.has(officer.dept));
     if (others.length) {
       groups.push({ id: '__LAIN__', label: 'Lain-lain', people: others });
     }
     return groups;
-  }, [departments, officers]);
+  }, [departments, semuaPegawai, pegawaiBaharu]);
 
   /**
    * Nama pegawai daripada KEW.PA-7 dipadankan dengan Direktori Pegawai.
@@ -116,7 +178,7 @@ export default function Kewpa7UploadModal({
 
       const directory =
         officerBaruRef.current.get(nama.toLowerCase()) ??
-        officers.find((officer) => officer.name.trim().toLowerCase() === nama.toLowerCase());
+        semuaPegawai.find((officer) => officer.name.trim().toLowerCase() === nama.toLowerCase());
       if (directory) {
         return {
           id: directory.id || directory.email,
@@ -151,6 +213,26 @@ export default function Kewpa7UploadModal({
   }, [departments, selectedDeptCode]);
 
   if (!isOpen) return null;
+
+  /** Tutup modal — minta pengesahan jika data semakan belum disimpan. */
+  const tutupModal = () => {
+    const adaDataBelumSimpan =
+      step === 'review' &&
+      ((formData.senaraiAset ?? []).length > 0 ||
+        (formData.pegawaiBertanggungjawabList ?? []).some((officer) => officer.nama?.trim()) ||
+        Boolean(formData.kodLokasi));
+
+    if (
+      adaDataBelumSimpan &&
+      !window.confirm('Maklumat KEW.PA-7 ini belum disimpan. Tutup dan buang data?')
+    ) {
+      return;
+    }
+
+    failTerakhirRef.current = null;
+    setFailGagal('');
+    onClose();
+  };
 
   const handleStartManualMode = () => {
     setFormData({
@@ -218,6 +300,8 @@ export default function Kewpa7UploadModal({
   const handleProcessFile = async (file: File) => {
     setStep('extracting');
     setExtractProgress(20);
+    setFailGagal('');
+    failTerakhirRef.current = file;
 
     const interval = setInterval(() => {
       setExtractProgress((prev) => (prev < 85 ? prev + 15 : prev));
@@ -282,8 +366,10 @@ export default function Kewpa7UploadModal({
     } catch (err) {
       clearInterval(interval);
       console.error(err);
+      const mesej = (err as Error).message || 'Gagal mengekstrak data KEW.PA-7.';
+      setFailGagal(mesej);
       alert(
-        `${(err as Error).message || 'Gagal mengekstrak data KEW.PA-7.'}\n\nAnda boleh mengisi maklumat secara manual dalam langkah seterusnya.`
+        `${mesej}\n\nFail ini disimpan dalam borang — tekan "Cuba Lagi" untuk menghantar semula, atau isi maklumat secara manual.`
       );
       setStep('upload');
     }
@@ -311,14 +397,14 @@ export default function Kewpa7UploadModal({
 
   /** Pilih pegawai daripada direktori: nama & jawatan diisi automatik. */
   const handleSelectOfficer = (index: number, officerId: string) => {
-    const selected = officers.find((officer) => (officer.id || officer.email) === officerId);
+    const selected = semuaPegawai.find((officer) => (officer.id || officer.email) === officerId);
     const list = [...(formData.pegawaiBertanggungjawabList || [])];
 
     if (selected) {
       list[index] = {
         id: selected.id || selected.email,
         nama: selected.name,
-        jawatan: selected.role,
+        jawatan: perananPenjagaRuang(selected) ?? selected.role,
         emel: selected.email,
         tel: selected.phone,
       };
@@ -393,50 +479,77 @@ export default function Kewpa7UploadModal({
     try {
       const officerList: PegawaiBertanggungjawab[] = [];
       const createdOfficers: Array<{ nama: string; credentials: IssuedCredentials | null }> = [];
+      // Pegawai yang baru didaftarkan dalam percubaan ini — id sebenar menggantikan `NEW:`
+      // supaya cubaan semula tidak mencipta akaun pendua.
+      const senaraiBaharu = [...(formData.pegawaiBertanggungjawabList || [])];
 
-      for (const officer of (formData.pegawaiBertanggungjawabList || []).filter((item) => item.nama)) {
+      for (let index = 0; index < senaraiBaharu.length; index += 1) {
+        const officer = senaraiBaharu[index];
+        if (!officer.nama) continue;
         if (!officer.id?.startsWith('NEW:')) {
           officerList.push(officer);
           continue;
         }
 
         // Pegawai dikesan dalam KEW.PA-7 tetapi tiada dalam direktori.
-        if (canIssueAccounts) {
-          // Pentadbir: daftar + jana kredensial sekali gus.
-          const result = await dataApi.officers.createAccount({
-            nama: officer.nama,
-            dept: selectedDeptCode,
-            role: officer.jawatan || '',
-          });
-          if (result.credentials) {
-            createdOfficers.push({ nama: result.officer.name, credentials: result.credentials });
+        try {
+          if (canIssueAccounts) {
+            // Pentadbir: daftar + jana kredensial sekali gus.
+            const result = await dataApi.officers.createAccount({
+              nama: officer.nama,
+              dept: selectedDeptCode,
+              role: officer.jawatan || '',
+            });
+            if (result.credentials) {
+              createdOfficers.push({ nama: result.officer.name, credentials: result.credentials });
+            }
+            ingatOfficer(result.officer);
+            senaraiBaharu[index] = {
+              id: result.officer.id || result.officer.email,
+              nama: result.officer.name,
+              jawatan: result.officer.role,
+              emel: result.officer.email,
+              tel: result.officer.phone,
+            };
+          } else {
+            // PPAJ/PPAU & KJ/KU: daftar ke direktori sahaja (akaun dijana pentadbir kemudian).
+            const created = await dataApi.officers.createDirectoryOfficer({
+              nama: officer.nama,
+              dept: selectedDeptCode,
+              role: officer.jawatan || '',
+            });
+            createdOfficers.push({ nama: created.name, credentials: null });
+            ingatOfficer(created);
+            senaraiBaharu[index] = {
+              id: created.id || created.email,
+              nama: created.name,
+              jawatan: created.role,
+              emel: created.email,
+              tel: created.phone,
+            };
           }
-          ingatOfficer(result.officer);
-          officerList.push({
-            id: result.officer.id || result.officer.email,
-            nama: result.officer.name,
-            jawatan: result.officer.role,
-            emel: result.officer.email,
-            tel: result.officer.phone,
-          });
-        } else {
-          // PPAJ/PPAU & KJ/KU: daftar ke direktori sahaja (akaun dijana pentadbir kemudian).
-          const created = await dataApi.officers.createDirectoryOfficer({
-            nama: officer.nama,
-            dept: selectedDeptCode,
-            role: officer.jawatan || '',
-          });
-          createdOfficers.push({ nama: created.name, credentials: null });
-          ingatOfficer(created);
-          officerList.push({
-            id: created.id || created.email,
-            nama: created.name,
-            jawatan: created.role,
-            emel: created.email,
-            tel: created.phone,
-          });
+        } catch (error) {
+          // Pegawai sudah didaftarkan (cth. percubaan simpan sebelum ini berjaya separa) —
+          // guna rekod sedia ada, jangan gagalkan seluruh simpanan.
+          const pegawaiSediaAda = await cariPegawaiMengikutNama(officer.nama);
+          if (!pegawaiSediaAda) throw error;
+          senaraiBaharu[index] = {
+            id: pegawaiSediaAda.id || pegawaiSediaAda.email,
+            nama: pegawaiSediaAda.name,
+            jawatan: pegawaiSediaAda.role,
+            emel: pegawaiSediaAda.email,
+            tel: pegawaiSediaAda.phone,
+          };
         }
+
+        officerList.push(senaraiBaharu[index]);
       }
+
+      // Simpan id sebenar dalam borang supaya cubaan semula tidak mendaftar semula.
+      setFormData((semasa) => ({
+        ...semasa,
+        pegawaiBertanggungjawabList: senaraiBaharu,
+      }));
 
       const primaryOfficer = officerList[0];
       const selectedDepartment = departments.find((dept) => dept.id === selectedDeptCode);
@@ -486,7 +599,7 @@ export default function Kewpa7UploadModal({
         tarikhKemaskiniKewpa7: new Date().toLocaleDateString('en-GB'),
       };
 
-      onSaveKewpa7Record(newRecord, newLocation);
+      await onSaveKewpa7Record(newRecord, newLocation);
 
       // Kredensial hanya dipaparkan sekali — tahan modal terbuka sehingga pentadbir mengesahkan.
       if (createdOfficers.length) {
@@ -495,8 +608,10 @@ export default function Kewpa7UploadModal({
         finishOrNext();
       }
     } catch (error) {
+      // Data borang TIDAK dibuang: modal kekal terbuka supaya pentadbir boleh betulkan
+      // dan tekan Simpan semula tanpa memuat naik semula KEW.PA-7.
       alert(
-        `Gagal menyimpan: ${(error as Error).message || 'Ralat tidak diketahui.'}\n\nTiada perubahan disimpan.`
+        `Gagal menyimpan: ${(error as Error).message || 'Ralat tidak diketahui.'}\n\nSemua maklumat dalam borang ini masih ada — tekan "Simpan Kemaskini Aset ke D1" sekali lagi untuk mencuba semula.`
       );
     } finally {
       setIsSaving(false);
@@ -534,7 +649,7 @@ export default function Kewpa7UploadModal({
           </div>
 
           <button
-            onClick={onClose}
+            onClick={tutupModal}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
           >
             <X className="w-5 h-5" />
@@ -621,6 +736,45 @@ export default function Kewpa7UploadModal({
                   </button>
                 </div>
               </div>
+
+              {failGagal && failTerakhirRef.current && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-2">
+                  <div className="flex items-start gap-2 text-[11px] font-semibold text-rose-800">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <div>
+                      <p>Muat naik terakhir gagal: {failGagal}</p>
+                      <p className="mt-1 font-normal text-rose-700">
+                        Fail <span className="font-mono">{failTerakhirRef.current.name}</span> masih
+                        disimpan dalam borang ini — anda boleh cuba hantar semula tanpa memilih fail lagi.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fail = failTerakhirRef.current;
+                        if (fail) void handleProcessFile(fail);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Cuba Lagi</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        failTerakhirRef.current = null;
+                        setFailGagal('');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Buang fail</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
             </div>
           )}
@@ -844,14 +998,24 @@ export default function Kewpa7UploadModal({
                   <p className="text-[11px] text-slate-500">
                     Diekstrak daripada blok <strong>(a) Disediakan oleh</strong> dan{' '}
                     <strong>(b) Disahkan oleh</strong> — <strong>(b) Disahkan</strong> dianggap Penyelia Lokasi
-                    dan didahulukan. Padam mana-mana nama yang tidak berkaitan sebelum menyimpan. Nama yang
-                    tiada dalam <strong>Direktori Pegawai</strong> akan didaftarkan automatik ke direktori.
+                    dan didahulukan. Hanya pegawai berperanan{' '}
+                    <strong>Penyelia Lokasi (PL)</strong> atau <strong>Ketua Jabatan / Unit (KJ/KU)</strong>{' '}
+                    disenaraikan; padam mana-mana nama lain yang diekstrak sebelum menyimpan. Nama yang tiada
+                    dalam <strong>Direktori Pegawai</strong> akan didaftarkan automatik ke direktori.
                   </p>
 
                   <div className="space-y-2 pt-1">
                     {(formData.pegawaiBertanggungjawabList || []).map((officer, idx) => {
-                      const matched = officers.find((item) => item.name === officer.nama);
+                      const matched = semuaPegawai.find((item) => item.name === officer.nama);
                       const isNew = Boolean(officer.id?.startsWith('NEW:'));
+                      // Pegawai yang baru didaftarkan oleh modal ini sudah dipilih secara sedar
+                      // sebagai penjaga — jangan tandakan sebagai peranan tidak berkaitan.
+                      const baruDalamSesi = pegawaiBaharu.some((item) => item.name === officer.nama);
+                      // Pegawai luar direktori (baharu) dibenarkan; hanya pegawai sedia ada
+                      // disemak peranannya (Penyelia Lokasi / Ketua Jabatan sahaja).
+                      const perananTidakLayak = Boolean(
+                        matched && !baruDalamSesi && !bolehJadiPenjagaRuang(matched)
+                      );
                       const selectValue = matched
                         ? matched.id || matched.email
                         : isNew
@@ -861,7 +1025,14 @@ export default function Kewpa7UploadModal({
                             : '';
 
                       return (
-                        <div key={officer.id || idx} className="flex items-center gap-2 bg-white p-2 rounded-lg border border-slate-200">
+                        <div key={officer.id || idx} className="space-y-1">
+                        <div
+                          className={`flex items-center gap-2 p-2 rounded-lg border ${
+                            perananTidakLayak
+                              ? 'bg-rose-50/60 border-rose-300'
+                              : 'bg-white border-slate-200'
+                          }`}
+                        >
                           <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
                             {idx + 1}
                           </span>
@@ -885,7 +1056,9 @@ export default function Kewpa7UploadModal({
                                       disabled={alreadyUsed}
                                     >
                                       {person.name}
-                                      {person.role ? ` — ${person.role}` : ''}
+                                      {perananPenjagaRuang(person)
+                                        ? ` — ${perananPenjagaRuang(person)}` : person.role
+                                          ? ` — ${person.role}` : ''}
                                       {alreadyUsed ? ' (sudah dipilih)' : ''}
                                     </option>
                                   );
@@ -901,6 +1074,14 @@ export default function Kewpa7UploadModal({
                             )}
                             {officer.nama && !matched && !isNew && (
                               <option value="__MANUAL__">{officer.nama} (luar direktori)</option>
+                            )}
+                            {perananTidakLayak && matched && (
+                              <optgroup label="Peranan tidak berkaitan — padam baris ini">
+                                <option value={matched.id || matched.email}>
+                                  {matched.name}
+                                  {matched.role ? ` — ${matched.role}` : ''}
+                                </option>
+                              </optgroup>
                             )}
                           </select>
 
@@ -920,6 +1101,18 @@ export default function Kewpa7UploadModal({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+
+                        {perananTidakLayak && matched && (
+                          <p className="flex items-start gap-1.5 pl-1 text-[10px] font-semibold text-rose-700">
+                            <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                            <span>
+                              {matched.name} memegang {matched.role || 'peranan lain'} — hanya{' '}
+                              <strong>Penyelia Lokasi (PL)</strong> atau <strong>Ketua Jabatan / Unit (KJ/KU)</strong>{' '}
+                              boleh menjadi Pegawai Bertanggungjawab. Padam baris ini atau pilih pegawai lain.
+                            </span>
+                          </p>
+                        )}
                         </div>
                       );
                     })}
@@ -1061,7 +1254,7 @@ export default function Kewpa7UploadModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={tutupModal}
               className="px-4 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 text-xs font-semibold transition"
             >
               Batal
