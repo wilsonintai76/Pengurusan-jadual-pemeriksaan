@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import { MapPin, Search, Plus, Download, Building, Layers, Edit3, Trash2, CheckCircle2, Clock, AlertCircle, ExternalLink, X, Copy, Check, UserCheck, Sparkles, FileText, FileSpreadsheet, RefreshCw, Table as TableIcon, Map as MapIcon } from 'lucide-react';
 import { LocationInfo, PegawaiBertanggungjawab, RoleAssignment, UserSession } from '@/lib/types';
 import { useBuildings, useDepartments, useOfficers } from '@/lib/useReferenceData';
@@ -13,6 +13,17 @@ import { KEWPA7_EXTRACT_URL } from '@/lib/apiConfig';
 import { authHeaders } from '@/lib/authClient';
 import DirektoriLokasiMapView from './DirektoriLokasiMapView';
 import DirektoriBangunanMapView from './DirektoriBangunanMapView';
+
+/**
+ * Nilai penapis status khas: lokasi yang belum mempunyai jadual pemeriksaan.
+ * Ini keadaan **perancangan** (diterbitkan daripada ketiadaan `jadualId`), bukan status
+ * pemeriksaan tersimpan — `inspection_statuses` kekal Belum Mula / Sedang / Selesai.
+ */
+const TANPA_JADUAL = 'TANPA_JADUAL';
+
+function labelStatusPenapis(nilai: string): string {
+  return nilai === TANPA_JADUAL ? 'Belum Daftar Jadual' : nilai;
+}
 
 interface DirektoriLokasiSectionProps {
   locations: LocationInfo[];
@@ -56,8 +67,7 @@ export default function DirektoriLokasiSection({
   const [selectedJenis, setSelectedJenis] = useState<'' | 'BGN' | 'KAW'>('');
   const [selectedBangunan, setSelectedBangunan] = useState('');
   const [selectedAras, setSelectedAras] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('');
-  /** Liputan penyelia: '' (semua) | 'ADA' | 'TIADA'. */
+  const [selectedStatus, setSelectedStatus] = useState<string>('');  /** Liputan penyelia: '' (semua) | 'ADA' | 'TIADA'. */
   const [penapisPenyelia, setPenapisPenyelia] = useState<PenapisPenyelia>('');
   const [viewMode, setViewMode] = useState<'list' | 'map' | 'bangunan'>('list');
   const [highlightMapLocationId, setHighlightMapLocationId] = useState<string | undefined>(undefined);
@@ -452,7 +462,11 @@ export default function DirektoriLokasiSection({
         selectedBangunan && bangunanBerkenaan ? loc.bangunan === selectedBangunan : true;
       const matchAras =
         selectedAras && bangunanBerkenaan ? (loc.aras || '').trim() === selectedAras : true;
-      const matchStatus = selectedStatus ? loc.statusPemeriksaan === selectedStatus : true;
+      const matchStatus = selectedStatus
+        ? selectedStatus === TANPA_JADUAL
+          ? !loc.jadualId
+          : loc.statusPemeriksaan === selectedStatus
+        : true;
       const matchPenyelia = padanPenapisPenyelia(loc.penjaga, penapisPenyelia);
 
       return (
@@ -506,16 +520,48 @@ export default function DirektoriLokasiSection({
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [locations, selectedDept, selectedBangunan]);
 
-  // Aggregate stats
+  // Aggregate stats — semua kiraan penjaga ialah **bilangan lokasi**, bukan bilangan pegawai:
+  // seorang Penyelia Lokasi boleh menjaga beberapa ruang.
   const stats = useMemo(() => {
     const total = locations.length;
     const selesai = locations.filter((l) => l.statusPemeriksaan === 'Selesai').length;
     const sedang = locations.filter((l) => l.statusPemeriksaan === 'Sedang Dijalankan').length;
     const belum = locations.filter((l) => l.statusPemeriksaan === 'Belum Mula').length;
-    const berpenjaga = locations.filter((l) => adaPenyeliaLokasi(l.penjaga)).length;    const tanpaPenjaga = total - berpenjaga;
+    const berpenjaga = locations.filter((l) => adaPenyeliaLokasi(l.penjaga)).length;
+    const tanpaPenjaga = total - berpenjaga;
+    // "Belum Daftar Jadual" diterbitkan daripada ketiadaan jadual pemeriksaan —
+    // bukan status pemeriksaan, kerana pendaftaran jadual ialah langkah perancangan.
+    const belumDaftar = locations.filter((l) => !l.jadualId).length;
     const totalAset = locations.reduce((acc, curr) => acc + (curr.anggaranAset || 0), 0);
 
-    return { total, selesai, sedang, belum, berpenjaga, tanpaPenjaga, totalAset };
+    // Pegawai unik yang benar-benar menyelia sekurang-kurangnya satu ruang.
+    // Satu penyelia boleh menjaga beberapa lokasi — kira nama unik, bukan bilangan baris.
+    const namaPenyelia = new Set<string>();
+    locations.forEach((lokasi) => {
+      const senarai = (lokasi.pegawaiBertanggungjawabList ?? [])
+        .map((pegawai) => pegawai.nama)
+        .filter((nama): nama is string => Boolean(nama?.trim()));
+      if (senarai.length) {
+        senarai.forEach((nama) => namaPenyelia.add(nama.trim().toLowerCase()));
+        return;
+      }
+      if (adaPenyeliaLokasi(lokasi.penjaga)) {
+        namaPenyelia.add((lokasi.penjaga || '').trim().toLowerCase());
+      }
+    });
+    const penyeliaUnik = namaPenyelia.size;
+
+    return {
+      total,
+      selesai,
+      sedang,
+      belum,
+      berpenjaga,
+      tanpaPenjaga,
+      belumDaftar,
+      totalAset,
+      penyeliaUnik,
+    };
   }, [locations]);
 
   // Export CSV — semua penjaga ruang disenaraikan (bukan penjaga pertama sahaja)
@@ -553,7 +599,7 @@ export default function DirektoriLokasiSection({
             Direktori Lokasi & Bilik Aset POLIKU
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 max-w-5xl leading-relaxed">
-            Daftar lengkap makmal komputer, bengkel kejuruteraan, bilik kuliah, pusat data pelayan, stor arkib, dan studio di Politeknik Kuching Sarawak. Memastikan setiap ruang mempunyai Pegawai Penjaga Ruang yang sah untuk pematuhan jadual pemeriksaan fizikal 100% (1PP AM 2.4).
+            Daftar lengkap makmal komputer, bengkel kejuruteraan, bilik kuliah, pusat data pelayan, stor arkib, dan studio di Politeknik Kuching Sarawak. Memastikan setiap lokasi mempunyai Penyelia Lokasi yang sah untuk pematuhan jadual pemeriksaan fizikal 100% (1PP AM 2.4).
           </p>
         </div>
 
@@ -631,8 +677,8 @@ export default function DirektoriLokasiSection({
         </div>
       </div>
 
-      {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+      {/* KPI Stats Cards — 4 lajur: maklumat direktori (baris 1) + status pemeriksaan (baris 2) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Jumlah Lokasi</span>
           <div className="mt-1 flex items-baseline gap-1.5">
@@ -650,8 +696,8 @@ export default function DirektoriLokasiSection({
           disabled={stats.tanpaPenjaga === 0}
           title={
             stats.tanpaPenjaga === 0
-              ? 'Semua ruang sudah mempunyai penyelia'
-              : `Senaraikan ${stats.tanpaPenjaga} ruang yang belum ada penyelia`
+              ? 'Semua lokasi sudah mempunyai penyelia'
+              : `Senaraikan ${stats.tanpaPenjaga} lokasi yang belum ada penyelia`
           }
           className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
             penapisPenyelia === 'TIADA'
@@ -659,13 +705,20 @@ export default function DirektoriLokasiSection({
               : 'border-slate-200 hover:border-sky-300 hover:shadow-sm'
           } disabled:cursor-default`}
         >
-          <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">Penjaga Ruang</span>
+          <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">
+            Lokasi Berpenyelia
+          </span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-sky-700 font-mono">{stats.berpenjaga}</span>
-            <span className="text-xs text-sky-600">ruang</span>
+            <span className="text-xs text-sky-600">lokasi</span>
           </div>
-          <span className={`text-[10px] mt-1 block ${stats.tanpaPenjaga > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
-            {stats.tanpaPenjaga > 0 ? `${stats.tanpaPenjaga} ruang belum ada penyelia` : 'Semua ruang ada penjaga'}
+          <span className="text-[10px] text-slate-500 mt-1 block">
+            {stats.penyeliaUnik} pegawai menyelia (1 penyelia boleh jaga beberapa lokasi)
+          </span>
+          <span className={`text-[10px] mt-0.5 block ${stats.tanpaPenjaga > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
+            {stats.tanpaPenjaga > 0
+              ? `${stats.tanpaPenjaga} lokasi belum ada penyelia`
+              : 'Semua lokasi ada penyelia'}
           </span>
         </button>
 
@@ -683,10 +736,10 @@ export default function DirektoriLokasiSection({
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Selesai Audit</span>
+          <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Selesai Pemeriksaan</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-emerald-700 font-mono">{stats.selesai}</span>
-            <span className="text-xs text-emerald-600">ruang</span>
+            <span className="text-xs text-emerald-600">lokasi</span>
           </div>
           <span className="text-[10px] text-emerald-600 font-semibold mt-1 block">
             {stats.total > 0 ? Math.round((stats.selesai / stats.total) * 100) : 0}% daripada sasaran
@@ -694,16 +747,49 @@ export default function DirektoriLokasiSection({
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Sedang Dijalankan</span>
+          <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">Belum Mula</span>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-amber-700 font-mono">{stats.sedang}</span>
-            <span className="text-xs text-amber-600">ruang</span>
+            <span className="text-2xl font-extrabold text-slate-700 font-mono">{stats.belum}</span>
+            <span className="text-xs text-slate-500">lokasi</span>
           </div>
-          <span className="text-[10px] text-amber-600 mt-1 block">Belum Mula: {stats.belum} ruang</span>
+          <span className="text-[10px] text-slate-400 mt-1 block">Status pemeriksaan: belum mula</span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-purple-700 uppercase tracking-wider block">Jumlah Aset Di ruang</span>
+          <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Sedang Dijalankan</span>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-extrabold text-amber-700 font-mono">{stats.sedang}</span>
+            <span className="text-xs text-amber-600">lokasi</span>
+          </div>
+          <span className="text-[10px] text-amber-600 mt-1 block">
+            {stats.total > 0 ? Math.round((stats.sedang / stats.total) * 100) : 0}% daripada sasaran
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSelectedStatus(TANPA_JADUAL)}
+          title={`Senaraikan ${stats.belumDaftar} lokasi yang belum mempunyai jadual pemeriksaan`}
+          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
+            selectedStatus === TANPA_JADUAL
+              ? 'border-rose-300 ring-2 ring-rose-200'
+              : 'border-slate-200 hover:border-rose-300 hover:shadow-sm'
+          }`}
+        >
+          <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block">
+            Belum Daftar Jadual
+          </span>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-extrabold text-rose-700 font-mono">{stats.belumDaftar}</span>
+            <span className="text-xs text-rose-600">lokasi</span>
+          </div>
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            Tiada jadual pemeriksaan didaftarkan
+          </span>
+        </button>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-purple-700 uppercase tracking-wider block">Jumlah Aset</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-purple-700 font-mono">{stats.totalAset}</span>
             <span className="text-xs text-purple-600">unit</span>
@@ -717,7 +803,7 @@ export default function DirektoriLokasiSection({
         {/* Liputan Penyelia Lokasi — pentadbir boleh semak ruang yang belum ada penyelia */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-            Penyelia Lokasi:
+            Liputan Penyelia (bilangan lokasi):
           </span>
           <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
             <button
@@ -729,7 +815,7 @@ export default function DirektoriLokasiSection({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Semua ({stats.total})
+              Semua Lokasi ({stats.total})
             </button>
             <button
               type="button"
@@ -740,7 +826,7 @@ export default function DirektoriLokasiSection({
                   : 'text-emerald-700 hover:text-emerald-800'
               }`}
             >
-              Ada Penyelia ({stats.berpenjaga})
+              Ada Penyelia ({stats.berpenjaga} lokasi)
             </button>
             <button
               type="button"
@@ -748,8 +834,8 @@ export default function DirektoriLokasiSection({
               disabled={stats.tanpaPenjaga === 0}
               title={
                 stats.tanpaPenjaga === 0
-                  ? 'Semua ruang sudah mempunyai penyelia'
-                  : 'Senaraikan ruang yang belum mempunyai Pegawai Penjaga / Penyelia Lokasi'
+                  ? 'Semua lokasi sudah mempunyai penyelia'
+                  : 'Senaraikan lokasi yang belum mempunyai Penyelia Lokasi'
               }
               className={`px-3 py-1.5 rounded-lg font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
                 penapisPenyelia === 'TIADA'
@@ -757,13 +843,13 @@ export default function DirektoriLokasiSection({
                   : 'text-rose-700 hover:text-rose-800'
               }`}
             >
-              Tiada Penyelia ({stats.tanpaPenjaga})
+              Tiada Penyelia ({stats.tanpaPenjaga} lokasi)
             </button>
           </div>
           {penapisPenyelia === 'TIADA' && stats.tanpaPenjaga > 0 && (
             <span className="text-[11px] text-rose-700 font-semibold flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5" />
-              {filteredLocations.length} ruang belum dilantik penyelia — muat turun CSV untuk tindakan susulan.
+              {filteredLocations.length} lokasi belum dilantik penyelia — muat turun CSV untuk tindakan susulan.
             </span>
           )}
         </div>
@@ -874,6 +960,7 @@ export default function DirektoriLokasiSection({
               <option value="Selesai">Selesai</option>
               <option value="Sedang Dijalankan">Sedang Dijalankan</option>
               <option value="Belum Mula">Belum Mula</option>
+              <option value={TANPA_JADUAL}>Belum Daftar Jadual</option>
             </select>
           </div>
 
@@ -927,7 +1014,7 @@ export default function DirektoriLokasiSection({
             )}
             {selectedStatus && (
               <span className="bg-amber-50 text-amber-800 px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border border-amber-200">
-                Status: {selectedStatus}
+                Status: {labelStatusPenapis(selectedStatus)}
                 <button onClick={() => setSelectedStatus('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
               </span>
             )}
