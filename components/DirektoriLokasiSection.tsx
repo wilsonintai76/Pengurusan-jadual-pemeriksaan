@@ -465,7 +465,8 @@ export default function DirektoriLokasiSection({
       const matchStatus = selectedStatus
         ? selectedStatus === TANPA_JADUAL
           ? !loc.jadualId
-          : loc.statusPemeriksaan === selectedStatus
+          : // Status pemeriksaan hanya bermakna bagi lokasi yang didaftar dalam jadual.
+            Boolean(loc.jadualId) && loc.statusPemeriksaan === selectedStatus
         : true;
       const matchPenyelia = padanPenapisPenyelia(loc.penjaga, penapisPenyelia);
 
@@ -520,18 +521,21 @@ export default function DirektoriLokasiSection({
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [locations, selectedDept, selectedBangunan]);
 
-  // Aggregate stats — semua kiraan penjaga ialah **bilangan lokasi**, bukan bilangan pegawai:
-  // seorang Penyelia Lokasi boleh menjaga beberapa ruang.
+  // Aggregate stats.
+  // - Kiraan penjaga = bilangan **lokasi** (seorang penyelia boleh menjaga beberapa lokasi);
+  //   `penyeliaUnik` = bilangan pegawai unik untuk kad "Jumlah Penyelia".
+  // - Status pemeriksaan (Belum Mula / Sedang / Selesai) hanya bermakna bagi lokasi yang
+  //   **didaftar dalam jadual pemeriksaan** (`jadualId`). Lokasi tanpa jadual dikira
+  //   sebagai "Belum Daftar Jadual".
   const stats = useMemo(() => {
     const total = locations.length;
-    const selesai = locations.filter((l) => l.statusPemeriksaan === 'Selesai').length;
-    const sedang = locations.filter((l) => l.statusPemeriksaan === 'Sedang Dijalankan').length;
-    const belum = locations.filter((l) => l.statusPemeriksaan === 'Belum Mula').length;
+    const berjadual = locations.filter((l) => Boolean(l.jadualId));
+    const selesai = berjadual.filter((l) => l.statusPemeriksaan === 'Selesai').length;
+    const sedang = berjadual.filter((l) => l.statusPemeriksaan === 'Sedang Dijalankan').length;
+    const belum = berjadual.filter((l) => l.statusPemeriksaan === 'Belum Mula').length;
     const berpenjaga = locations.filter((l) => adaPenyeliaLokasi(l.penjaga)).length;
     const tanpaPenjaga = total - berpenjaga;
-    // "Belum Daftar Jadual" diterbitkan daripada ketiadaan jadual pemeriksaan —
-    // bukan status pemeriksaan, kerana pendaftaran jadual ialah langkah perancangan.
-    const belumDaftar = locations.filter((l) => !l.jadualId).length;
+    const belumDaftar = total - berjadual.length;
     const totalAset = locations.reduce((acc, curr) => acc + (curr.anggaranAset || 0), 0);
 
     // Pegawai unik yang benar-benar menyelia sekurang-kurangnya satu ruang.
@@ -553,6 +557,7 @@ export default function DirektoriLokasiSection({
 
     return {
       total,
+      berjadual: berjadual.length,
       selesai,
       sedang,
       belum,
@@ -688,39 +693,39 @@ export default function DirektoriLokasiSection({
           <span className="text-[10px] text-slate-400 mt-1 block">
             {departments.length} Jabatan / Unit
           </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setPenapisPenyelia('TIADA')}
-          disabled={stats.tanpaPenjaga === 0}
-          title={
-            stats.tanpaPenjaga === 0
-              ? 'Semua lokasi sudah mempunyai penyelia'
-              : `Senaraikan ${stats.tanpaPenjaga} lokasi yang belum ada penyelia`
-          }
-          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
-            penapisPenyelia === 'TIADA'
-              ? 'border-rose-300 ring-2 ring-rose-200'
-              : 'border-slate-200 hover:border-sky-300 hover:shadow-sm'
-          } disabled:cursor-default`}
-        >
-          <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">
-            Lokasi Berpenyelia
-          </span>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-extrabold text-sky-700 font-mono">{stats.berpenjaga}</span>
-            <span className="text-xs text-sky-600">lokasi</span>
-          </div>
-          <span className="text-[10px] text-slate-500 mt-1 block">
-            {stats.penyeliaUnik} pegawai menyelia (1 penyelia boleh jaga beberapa lokasi)
-          </span>
-          <span className={`text-[10px] mt-0.5 block ${stats.tanpaPenjaga > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
+          <button
+            type="button"
+            onClick={() => setPenapisPenyelia('TIADA')}
+            disabled={stats.tanpaPenjaga === 0}
+            title={
+              stats.tanpaPenjaga === 0
+                ? 'Semua lokasi sudah mempunyai penyelia'
+                : `Senaraikan ${stats.tanpaPenjaga} lokasi yang belum ada penyelia`
+            }
+            className={`text-[10px] mt-0.5 block text-left ${
+              stats.tanpaPenjaga > 0
+                ? 'text-rose-600 font-semibold hover:underline'
+                : 'text-slate-400'
+            } disabled:cursor-default`}
+          >
             {stats.tanpaPenjaga > 0
               ? `${stats.tanpaPenjaga} lokasi belum ada penyelia`
               : 'Semua lokasi ada penyelia'}
+          </button>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">
+            Jumlah Penyelia
           </span>
-        </button>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-extrabold text-sky-700 font-mono">{stats.penyeliaUnik}</span>
+            <span className="text-xs text-sky-600">pegawai</span>
+          </div>
+          <span className="text-[10px] text-slate-500 mt-1 block">
+            Menyelia {stats.berpenjaga} lokasi (1 penyelia boleh jaga beberapa lokasi)
+          </span>
+        </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Bangunan / Blok</span>
@@ -735,36 +740,67 @@ export default function DirektoriLokasiSection({
           </span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('Selesai')}
+          title={`Senaraikan ${stats.selesai} lokasi yang selesai diperiksa`}
+          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
+            selectedStatus === 'Selesai'
+              ? 'border-emerald-300 ring-2 ring-emerald-200'
+              : 'border-slate-200 hover:border-emerald-300 hover:shadow-sm'
+          }`}
+        >
           <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Selesai Pemeriksaan</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-emerald-700 font-mono">{stats.selesai}</span>
             <span className="text-xs text-emerald-600">lokasi</span>
           </div>
           <span className="text-[10px] text-emerald-600 font-semibold mt-1 block">
-            {stats.total > 0 ? Math.round((stats.selesai / stats.total) * 100) : 0}% daripada sasaran
+            {stats.berjadual > 0 ? Math.round((stats.selesai / stats.berjadual) * 100) : 0}% daripada{' '}
+            {stats.berjadual} lokasi berjadual
           </span>
-        </div>
+        </button>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('Belum Mula')}
+          title={`Senaraikan ${stats.belum} lokasi berjadual yang belum mula diperiksa`}
+          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
+            selectedStatus === 'Belum Mula'
+              ? 'border-slate-400 ring-2 ring-slate-200'
+              : 'border-slate-200 hover:border-slate-400 hover:shadow-sm'
+          }`}
+        >
           <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">Belum Mula</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-slate-700 font-mono">{stats.belum}</span>
             <span className="text-xs text-slate-500">lokasi</span>
           </div>
-          <span className="text-[10px] text-slate-400 mt-1 block">Status pemeriksaan: belum mula</span>
-        </div>
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            Daripada {stats.berjadual} lokasi didaftar dalam jadual
+          </span>
+        </button>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setSelectedStatus('Sedang Dijalankan')}
+          title={`Senaraikan ${stats.sedang} lokasi yang sedang diperiksa`}
+          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
+            selectedStatus === 'Sedang Dijalankan'
+              ? 'border-amber-300 ring-2 ring-amber-200'
+              : 'border-slate-200 hover:border-amber-300 hover:shadow-sm'
+          }`}
+        >
           <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Sedang Dijalankan</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-amber-700 font-mono">{stats.sedang}</span>
             <span className="text-xs text-amber-600">lokasi</span>
           </div>
           <span className="text-[10px] text-amber-600 mt-1 block">
-            {stats.total > 0 ? Math.round((stats.sedang / stats.total) * 100) : 0}% daripada sasaran
+            {stats.berjadual > 0 ? Math.round((stats.sedang / stats.berjadual) * 100) : 0}% daripada{' '}
+            {stats.berjadual} lokasi berjadual
           </span>
-        </div>
+        </button>
 
         <button
           type="button"
