@@ -1195,13 +1195,15 @@ export default function Kewpa7UploadModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Jabatan Carta Organisasi *</label>
+                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="flex h-full flex-col">
+                    <label className="mb-1 flex min-h-[2.25rem] items-end text-[11px] font-semibold leading-snug text-slate-700">
+                      Jabatan Carta Organisasi *
+                    </label>
                     <select
                       value={selectedDeptCode}
                       onChange={(e) => setSelectedDeptCode(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:border-amber-500 focus:outline-none font-bold text-slate-900 bg-white"
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 focus:border-amber-500 focus:outline-none font-bold text-slate-900"
                     >
                       {departments.map((dept) => (
                         <option key={dept.id} value={dept.id}>
@@ -1212,36 +1214,42 @@ export default function Kewpa7UploadModal({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Bahagian (Jabatan / Unit) KEW.PA-7</label>
+                  <div className="flex h-full flex-col">
+                    <label className="mb-1 flex min-h-[2.25rem] items-end text-[11px] font-semibold leading-snug text-slate-700">
+                      Bahagian (Jabatan / Unit) KEW.PA-7
+                    </label>
                     <input
                       type="text"
                       value={formData.bahagian || ''}
                       onChange={(e) => setFormData({ ...formData, bahagian: e.target.value })}
                       placeholder="cth: JABATAN KEJURUTERAAN MEKANIKAL"
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:border-amber-500 focus:outline-none font-medium bg-white"
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 focus:border-amber-500 focus:outline-none font-medium"
                     />
                   </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Lokasi *</label>
+                  <div className="flex h-full flex-col">
+                    <label className="mb-1 flex min-h-[2.25rem] items-end text-[11px] font-semibold leading-snug text-slate-700">
+                      Lokasi *
+                    </label>
                     <input
                       type="text"
                       value={formData.lokasi || ''}
                       onChange={(e) => setFormData({ ...formData, lokasi: e.target.value })}
                       placeholder="cth: BENGKEL AUTOMOTIF"
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:border-amber-500 focus:outline-none font-bold text-slate-900 bg-white"
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 focus:border-amber-500 focus:outline-none font-bold text-slate-900"
                     />
                   </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Kod Lokasi KEW.PA-7 *</label>
+                  <div className="flex h-full flex-col">
+                    <label className="mb-1 flex min-h-[2.25rem] items-end text-[11px] font-semibold leading-snug text-slate-700">
+                      Kod Lokasi KEW.PA-7 *
+                    </label>
                     <input
                       type="text"
                       value={formData.kodLokasi || ''}
                       onChange={(e) => setFormData({ ...formData, kodLokasi: e.target.value })}
                       placeholder="130101 / BGN / JKM1 / 01 / B09"
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:border-amber-500 focus:outline-none font-mono text-amber-900 font-bold bg-amber-50/50"
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-amber-50/50 px-3 focus:border-amber-500 focus:outline-none font-mono font-bold text-amber-900"
                     />
                   </div>
                 </div>
