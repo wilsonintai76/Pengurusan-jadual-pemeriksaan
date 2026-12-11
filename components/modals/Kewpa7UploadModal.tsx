@@ -1148,8 +1148,10 @@ export default function Kewpa7UploadModal({
                     <RefreshCw className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
                     <span>
                       <strong>Ruang ini sudah wujud:</strong> {matchedLocation.nama} ({matchedLocation.kodRuang}).
-                      Menyimpan akan <strong>menimpa</strong> nama, bangunan/aras, senarai aset dan penyelia lama
-                      dengan data KEW.PA-7 baharu. Dokumen lama kekal sebagai sejarah.
+                      Menyimpan akan <strong>menyelaraskan</strong> data ruang ini dengan KEW.PA-7 baharu:
+                      aset yang sama dikekalkan, aset baharu ditambah, aset yang berubah dikemas kini dan
+                      aset yang tiada dalam borang dipadam — ringkasan perubahan dipaparkan selepas simpan.
+                      Penyelia ruang turut diselaraskan (nama yang sama tidak didaftar semula).
                     </span>
                   </div>
                 </div>
@@ -1556,6 +1558,11 @@ export default function Kewpa7UploadModal({
                 type="button"
                 onClick={handleSaveToD1}
                 disabled={isSaving || (semakan?.status === 'kuarantin' && !semakanDisahkan)}
+                title={
+                  matchedLocation
+                    ? `Ruang ${matchedLocation.kodRuang} sudah wujud — tetapan aset & penyelia akan diselaraskan mengikut perbezaan (bukan ditimpa bulat-bulat).`
+                    : 'Kod ruang belum wujud — ruang baharu akan didaftarkan bersama aset dan penyelia daripada KEW.PA-7.'
+                }
                 className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <Database className="w-4 h-4 text-slate-950" />
@@ -1563,7 +1570,7 @@ export default function Kewpa7UploadModal({
                   {isSaving
                     ? 'Menyimpan...'
                     : matchedLocation
-                      ? 'Kemaskini Ruang (Timpa Data Lama)'
+                      ? 'Kemaskini Ruang Sedia Ada'
                       : 'Simpan Kemaskini Aset ke D1'}
                 </span>
               </button>
