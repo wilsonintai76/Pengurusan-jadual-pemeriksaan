@@ -691,7 +691,7 @@ Nama)**:
 
 | Langkah | Tindakan |
 | --- | --- |
-| 1 | **Direktori Pegawai → Daftar Pegawai Baru**; jabatan/unit: `PENGARAH` (*Pejabat Pengarah*) untuk Pengarah, atau unit pengurusan (cth. `UPA`) untuk TPA/TPSA |
+| 1 | **Direktori Pegawai → Daftar Pegawai Baru**; jabatan/unit: `PENGARAH` (*Pejabat Pengarah*), `TPA` (*Pejabat Timbalan Pengarah Akademik*) atau `TPSA` (*Pejabat Timbalan Pengarah Sokongan Akademik*) |
 | 2 | Tab **Peranan** → tanda **PMT** dan pilih ruang yang dipertanggungjawabkan (boleh berbilang; cari mengikut kod/nama/jabatan) |
 | 3 | Simpan — nama pegawai kini boleh dipilih sebagai *Pegawai Bertanggungjawab / Pengesah* dalam KEW.PA-7, tetapi **tiada** kebenaran `lokasi.urus`, `kewpa7.muatnaik` atau `jadual.urus` |
 
@@ -909,6 +909,14 @@ Direktori jabatan mengikut carta organisasi Politeknik. Hanya pemegang `PENTADBI
 [`backend/migrations/2026-12-10-direktori-jabatan-unit.sql`](backend/migrations/2026-12-10-direktori-jabatan-unit.sql)
 dengan `INSERT OR IGNORE` — baris sedia ada tidak ditimpa, dan jabatan yang dipadam selepas itu tidak
 ditambah semula (guard dalam [`scripts/deploy.mjs`](scripts/deploy.mjs)).
+
+Tiga unit pejabat pengurusan tertinggi ditambah kemudian (migrasi berasingan, idempotent):
+
+| Unit | Nama | Migrasi |
+| --- | --- | --- |
+| `PENGARAH` | Pejabat Pengarah | `2026-12-11-peranan-pemantau.sql` |
+| `TPA` | Pejabat Timbalan Pengarah Akademik | `2026-12-11-pejabat-timbalan-pengarah.sql` |
+| `TPSA` | Pejabat Timbalan Pengarah Sokongan Akademik | `2026-12-11-pejabat-timbalan-pengarah.sql` |
 
 | Kumpulan | Jabatan / Unit |
 | --- | --- |

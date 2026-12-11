@@ -839,7 +839,9 @@ SELECT 'SISTEM', 'Pentadbiran Sistem (Bukan Unit Operasi)', NULL
 WHERE NOT EXISTS (SELECT 1 FROM departments WHERE id = 'SISTEM');
 
 INSERT OR IGNORE INTO departments (id, nama) VALUES
-  ('PENGARAH', 'Pejabat Pengarah');
+  ('PENGARAH', 'Pejabat Pengarah'),
+  ('TPA', 'Pejabat Timbalan Pengarah Akademik'),
+  ('TPSA', 'Pejabat Timbalan Pengarah Sokongan Akademik');
 
 INSERT INTO department_settings (department_id, is_operational, keterangan)
 VALUES ('SISTEM', 0, 'Akaun pentadbir sistem; dikecualikan daripada pasangan silang dan penjanaan kitaran.')

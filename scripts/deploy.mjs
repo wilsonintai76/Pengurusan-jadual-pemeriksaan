@@ -264,6 +264,18 @@ if (!frontendOnly) {
       );
     }
 
+    // Jabatan pejabat pengurusan tertinggi: TPA & TPSA (PENGARAH dicipta bersama PEMANTAU).
+    const pejabatTpa = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM departments WHERE id IN (\'TPA\',\'TPSA\')"',
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*2/.test(pejabatTpa)) {
+      console.log('\u25b8 Migrasi: Pejabat Timbalan Pengarah Akademik & Sokongan Akademik\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-11-pejabat-timbalan-pengarah.sql'
+      );
+    }
+
     console.log('▶ Migrasi skema D1 (remote)…');
     run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/schema.sql'
