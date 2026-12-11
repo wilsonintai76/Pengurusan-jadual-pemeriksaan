@@ -1157,6 +1157,9 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
                     : `${result.officer.name} sudah ada dalam direktori — rekod sedia ada digunakan (tiada pendua).`,
                   result.credentials ? 'success' : 'info'
                 );
+                // Lantikan jawatan (cth. KJ/KU) mengubah Ketua Jabatan dalam Direktori Jabatan —
+                // muat semula supaya perubahan kelihatan serta-merta tanpa refresh manual.
+                await reloadFromD1().catch(() => undefined);
                 return result;
               }}
               onResetCredentials={async (user) => {

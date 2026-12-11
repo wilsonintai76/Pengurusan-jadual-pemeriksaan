@@ -676,6 +676,15 @@ ditamatkan, yang baharu dicipta (termasuk pembaharuan PP apabila tarikh diubah).
 dikuatkuasakan pada Worker — `POST /api/role-assignments` memulangkan `400 SCOPE_NOT_ALLOWED` bagi
 kombinasi peranan/skop yang tidak dibenarkan.
 
+Selepas **Daftar & Jana Kredensial** berjaya, data borang **dikekalkan** (nama, jabatan, tanda
+peranan) dan panel kredensial kekal terbuka supaya pentadbir boleh menyalin nama pengguna/kata
+laluan tanpa menaip semula. Butang **Daftar Pegawai Lain** mengosongkan borang untuk pendaftaran
+seterusnya, manakala **Selesai** menutup dialog. Jika nama/e-mel sudah ada dalam direktori, tiada
+akaun pendua dicipta — rekod sedia ada digunakan dan tanda peranan tetap disimpan (nota amber).
+Lantikan yang ditanda (cth. KJ/KU) turut **menyegarkan Direktori Jabatan serta-merta**
+(`onRolesChanged` → `reloadFromD1()`), jadi Ketua Jabatan/Unit baharu kelihatan tanpa muat semula
+halaman.
+
 Matriks gandingan silang (⇄) kini berada di **Kitaran Pemeriksaan → Mod Pemeriksaan (⇄)**
 (`components/CrossPairMatrix.tsx`), dibaca daripada `departments.crossPartnerId` — bukan senarai
 berkod keras. Kitaran Pemeriksaan mempunyai dua sub-tab: *Kitaran & Pelan* (operasi kitaran) dan

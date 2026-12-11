@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, BadgeCheck, Copy, KeyRound } from 'lucide-react';
+import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, BadgeCheck, Copy, KeyRound, UserCheck } from 'lucide-react';
 import { useDepartments } from '@/lib/useReferenceData';
 import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment, RoleScopeType } from '@/lib/types';
 import type { AccessPermission, IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
@@ -193,6 +193,9 @@ export default function DirektoriSection({
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
+  /** Nama pegawai yang baru didaftarkan melalui modal ini (kekalkan borang untuk rujukan). */
+  const [pegawaiDidaftar, setPegawaiDidaftar] = useState('');
+  const [notaSedia, setNotaSedia] = useState('');
   const [editingUser, setEditingUser] = useState<UserSession | null>(null);
   const [viewingUser, setViewingUser] = useState<UserSession | null>(null);
   const [deletingUser, setDeletingUser] = useState<UserSession | null>(null);
@@ -377,6 +380,8 @@ export default function DirektoriSection({
   const handleOpenAddModal = () => {
     setIssued(null);
     setIssuedFor('');
+    setPegawaiDidaftar('');
+    setNotaSedia('');
     resetPerananTanda();
     setTabDialog('maklumat');
     setFormData({
@@ -437,6 +442,8 @@ export default function DirektoriSection({
     }
 
     setFormError('');
+    setNotaSedia('');
+    setPegawaiDidaftar('');
     setIsSaving(true);
     try {
       const { officer, credentials, existing } = await onCreateOfficer({
@@ -449,11 +456,15 @@ export default function DirektoriSection({
         emel: email || undefined,
       });
 
-      // Tanda peranan yang dipilih hanya untuk pegawai baharu (elak menimpa lantikan sedia ada).
+      // Tanda peranan yang dipilih — untuk pegawai baharu DAN sedia ada (cth. tambah
+      // KJ/KU pada pegawai yang sudah ada). Dalam aliran tambah, `lantikanSedia` kosong,
+      // jadi hanya peranan yang ditanda dicipta (tiada lantikan sedia ada ditamatkan).
       const adaTanda = PERANAN_BOLEH_DITANDA.some((opsi) => perananTanda[opsi.id]);
-      if (adaTanda && !existing) {
+      if (adaTanda) {
         try {
           await simpanPeranan(officer.id || officer.email, formData.dept);
+          // Lantikan baharu (cth. KJ/KU) mengubah Ketua Jabatan dalam Direktori Jabatan.
+          onRolesChanged?.();
         } catch (error) {
           setRalatPeranan((error as Error).message || 'Peranan gagal ditetapkan.');
         }
@@ -462,21 +473,17 @@ export default function DirektoriSection({
       if (credentials) {
         setIssued(credentials);
         setIssuedFor(`${officer.name} (${officer.dept})`);
-      } else {
-        setFormError(
-          `${officer.name} sudah ada dalam direktori. Rekod sedia ada digunakan — tiada akaun pendua dicipta.`
+      }
+
+      // Kekalkan data borang: pengguna boleh menyemak apa yang telah didaftarkan.
+      // Borang dikosongkan hanya apabila "Daftar Pegawai Lain" ditekan.
+      if (existing) {
+        setNotaSedia(
+          `${officer.name} sudah ada dalam direktori — rekod sedia ada digunakan (tiada akaun pendua dicipta).`
         );
-      }      setFormData({
-        name: '',
-        email: '',
-        dept: '',
-        role: '',
-        grade: '',
-        phone: '',
-        ext: '',
-        status: 'Aktif',
-      });
-      resetPerananTanda();
+      } else {
+        setPegawaiDidaftar(`${officer.name} (${officer.dept})`);
+      }
     } catch (error) {
       setFormError((error as Error).message || 'Pendaftaran pegawai gagal.');
     } finally {
@@ -1332,6 +1339,26 @@ export default function DirektoriSection({
               </div>
             )}
 
+            {notaSedia && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <span>{notaSedia}</span>
+              </div>
+            )}
+
+            {pegawaiDidaftar && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-start gap-2">
+                <UserCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                <span>
+                  <strong>{pegawaiDidaftar}</strong> telah didaftarkan
+                  {PERANAN_BOLEH_DITANDA.some((opsi) => perananTanda[opsi.id])
+                    ? ' bersama peranan yang ditanda'
+                    : ''}. Data borang dikekalkan di
+                  bawah untuk rujukan — tekan <strong>Daftar Pegawai Lain</strong> untuk borang kosong.
+                </span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveNewUser} className="space-y-4">
               <div className="space-y-3">
                 <div>
@@ -1474,26 +1501,73 @@ export default function DirektoriSection({
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddModal(false);
-                    setIssued(null);
-                    setIssuedFor('');
-                    resetPerananTanda();
-                  }}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-                >
-                  {issued ? 'Selesai' : 'Batal'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-4 h-4 text-amber-400" />
-                  <span>{isSaving ? 'Menjana kredensial…' : 'Daftar & Jana Kredensial'}</span>
-                </button>
+                {pegawaiDidaftar || notaSedia ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddModal(false);
+                        setIssued(null);
+                        setIssuedFor('');
+                        setPegawaiDidaftar('');
+                        setNotaSedia('');
+                        resetPerananTanda();
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
+                    >
+                      Selesai
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIssued(null);
+                        setIssuedFor('');
+                        setPegawaiDidaftar('');
+                        setNotaSedia('');
+                        setFormError('');
+                        resetPerananTanda();
+                        setFormData({
+                          name: '',
+                          email: '',
+                          dept: departments[0]?.id ?? '',
+                          role: '',
+                          grade: '',
+                          phone: '',
+                          ext: '',
+                          status: 'Aktif',
+                        });
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Plus className="w-4 h-4 text-amber-400" />
+                      <span>Daftar Pegawai Lain</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddModal(false);
+                        setIssued(null);
+                        setIssuedFor('');
+                        setPegawaiDidaftar('');
+                        resetPerananTanda();
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
+                    >
+                      {issued ? 'Selesai' : 'Batal'}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSaving}
+                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-4 h-4 text-amber-400" />
+                      <span>{isSaving ? 'Menjana kredensial…' : 'Daftar & Jana Kredensial'}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </form>
           </div>
