@@ -85,6 +85,11 @@ export default function Kewpa7UploadModal({
     }>
   >([]);
   const [queueIndex, setQueueIndex] = useState(0);
+  /** Status pendaftaran setiap lokasi dalam PDF berbilang lokasi — supaya kegagalan kelihatan. */
+  const [statusGiliran, setStatusGiliran] = useState<Record<number, 'menunggu' | 'berjaya' | 'gagal'>>(
+    {}
+  );
+  const [ralatGiliran, setRalatGiliran] = useState<Record<number, string>>({});
   /**
    * Pegawai yang didaftarkan dalam modal ini (cth. lokasi pertama daripada PDF berbilang lokasi).
    * `useOfficers()` dimuat sekali semasa buka, jadi tanpa memori ini nama yang sama akan
@@ -222,15 +227,46 @@ export default function Kewpa7UploadModal({
         (formData.pegawaiBertanggungjawabList ?? []).some((officer) => officer.nama?.trim()) ||
         Boolean(formData.kodLokasi));
 
-    if (
-      adaDataBelumSimpan &&
-      !window.confirm('Maklumat KEW.PA-7 ini belum disimpan. Tutup dan buang data?')
-    ) {
-      return;
+    const gagal = queue
+      .map((item, index) => ({ item, index }))
+      .filter(({ index }) => statusGiliran[index] === 'gagal')
+      .map(({ item }) => `${item.data?.lokasi || '(tanpa nama)'} — ${item.data?.kodLokasi || '(tanpa kod)'}`);
+
+    const belumDiproses = queue.length
+      ? queue
+          .map((item, index) => ({ item, index }))
+          .filter(({ index }) => (statusGiliran[index] ?? 'menunggu') === 'menunggu')
+          .map(({ item }) => `${item.data?.lokasi || '(tanpa nama)'} — ${item.data?.kodLokasi || '(tanpa kod)'}`)
+      : formData.kodLokasi
+        ? [`${formData.lokasi || '(tanpa nama)'} — ${formData.kodLokasi}`]
+        : [];
+
+    if (adaDataBelumSimpan) {
+      const notaGagal = gagal.length
+        ? `\n\nLokasi GAGAL didaftar: ${gagal.join('; ')}.`
+        : '';
+      const notaBelum = belumDiproses.length
+        ? `\nLokasi belum disimpan: ${belumDiproses.join('; ')}.`
+        : '';
+      if (
+        !window.confirm(
+          `Maklumat KEW.PA-7 ini belum disimpan.${notaGagal}${notaBelum}\n\nMuat naik semula KEW.PA-7 untuk lokasi tersebut. Tutup dan buang data?`
+        )
+      ) {
+        return;
+      }
+    } else if (gagal.length || belumDiproses.length) {
+      window.alert(
+        `Lokasi GAGAL didaftar: ${gagal.join('; ') || '-'}.` +
+          `\nLokasi belum disimpan: ${belumDiproses.join('; ') || '-'}.` +
+          '\n\nMuat naik semula KEW.PA-7 untuk lokasi tersebut.'
+      );
     }
 
     failTerakhirRef.current = null;
     setFailGagal('');
+    setStatusGiliran({});
+    setRalatGiliran({});
     onClose();
   };
 
@@ -355,6 +391,8 @@ export default function Kewpa7UploadModal({
 
         setQueue(entries);
         setQueueIndex(0);
+        setStatusGiliran(Object.fromEntries(entries.map((_, index) => [index, 'menunggu'])));
+        setRalatGiliran({});
         applyEntry(entries[0].data, entries[0].matched);
         setDiagnosticFrom(payload);
         terapkanSemakan(entries[0].semakan);
@@ -600,6 +638,13 @@ export default function Kewpa7UploadModal({
       };
 
       await onSaveKewpa7Record(newRecord, newLocation);
+      setStatusGiliran((semasa) => ({ ...semasa, [queueIndex]: 'berjaya' }));
+      setRalatGiliran((semasa) => {
+        if (!(queueIndex in semasa)) return semasa;
+        const salinan = { ...semasa };
+        delete salinan[queueIndex];
+        return salinan;
+      });
 
       // Kredensial hanya dipaparkan sekali — tahan modal terbuka sehingga pentadbir mengesahkan.
       if (createdOfficers.length) {
@@ -608,10 +653,13 @@ export default function Kewpa7UploadModal({
         finishOrNext();
       }
     } catch (error) {
+      const mesej = (error as Error).message || 'Ralat tidak diketahui.';
+      setStatusGiliran((semasa) => ({ ...semasa, [queueIndex]: 'gagal' }));
+      setRalatGiliran((semasa) => ({ ...semasa, [queueIndex]: mesej }));
       // Data borang TIDAK dibuang: modal kekal terbuka supaya pentadbir boleh betulkan
       // dan tekan Simpan semula tanpa memuat naik semula KEW.PA-7.
       alert(
-        `Gagal menyimpan: ${(error as Error).message || 'Ralat tidak diketahui.'}\n\nSemua maklumat dalam borang ini masih ada — tekan "Simpan Kemaskini Aset ke D1" sekali lagi untuk mencuba semula.`
+        `Gagal mendaftar lokasi "${formData.lokasi}" (${formData.kodLokasi}): ${mesej}\n\nSemua maklumat dalam borang ini masih ada — tekan "Simpan Kemaskini Aset ke D1" sekali lagi untuk mencuba semula.`
       );
     } finally {
       setIsSaving(false);
@@ -808,6 +856,64 @@ export default function Kewpa7UploadModal({
           {step === 'review' && (
             <div className="space-y-5">
               
+              {/* Status pendaftaran setiap lokasi (PDF berbilang lokasi / selepas kegagalan) */}
+              {queue.length > 1 && (
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 border-b border-slate-200">
+                    <span className="font-bold text-slate-800">
+                      Status pendaftaran lokasi ({queue.filter((_, i) => statusGiliran[i] === 'berjaya').length}/
+                      {queue.length} tersimpan)
+                    </span>
+                    {Object.values(statusGiliran).includes('gagal') && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                        <AlertTriangle className="w-3 h-3" />
+                        {Object.values(statusGiliran).filter((s) => s === 'gagal').length} lokasi gagal di daftar
+                      </span>
+                    )}
+                  </div>
+                  <ul className="divide-y divide-slate-100 max-h-40 overflow-y-auto">
+                    {queue.map((item, index) => {
+                      const status = statusGiliran[index] ?? 'menunggu';
+                      const kod = item.data?.kodLokasi || '(kod tidak dikesan)';
+                      const nama = item.data?.lokasi || '';
+                      const ralat = ralatGiliran[index];
+                      return (
+                        <li
+                          key={`giliran-${index}`}
+                          className={`flex items-start gap-2 px-3 py-1.5 ${
+                            index === queueIndex ? 'bg-amber-50/70 font-semibold' : ''
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] text-slate-400 w-4 shrink-0 pt-0.5">
+                            {index + 1}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-mono text-[11px] text-slate-800">{kod}</span>
+                            {nama && <span className="block truncate text-[10px] text-slate-500">{nama}</span>}
+                            {ralat && (
+                              <span className="mt-0.5 block text-[10px] text-rose-700">Sebab: {ralat}</span>
+                            )}
+                          </span>
+                          {status === 'berjaya' ? (
+                            <span className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                              <CheckCircle2 className="w-3 h-3" /> Tersimpan
+                            </span>
+                          ) : status === 'gagal' ? (
+                            <span className="shrink-0 inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 border border-rose-300">
+                              <AlertTriangle className="w-3 h-3" /> Gagal
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {index === queueIndex ? 'Sedang diproses' : 'Menunggu'}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
               {/* Alert Status */}
               <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-emerald-900 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
