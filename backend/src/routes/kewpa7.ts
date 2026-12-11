@@ -119,7 +119,12 @@ export const kewpa7Route = new Hono<{ Bindings: Bindings }>()
         const prompt = `
 Anda mengekstrak borang KEW.PA-7 (Senarai Aset Alih) Politeknik Kuching Sarawak.
 Kembalikan JSON SAHAJA (tiada penjelasan, tiada blok kod) mengikut bentuk:
-{"bahagian":"...","lokasi":"...","kodLokasi":"...","pegawaiBertanggungjawabList":[{"id":"OFF-1","nama":"...","jawatan":"..."}],"senaraiAset":[{"bil":1,"noSiriPendaftaran":"...","keteranganAset":"...","tarikhPenempatan":"dd/mm/yyyy","statusFizikal":"Baik"}]}
+{"bahagian":"...","lokasi":"...","kodLokasi":"...","pegawaiBertanggungjawabList":[{"id":"OFF-1","nama":"...","jawatan":"...","sumber":"DISAHKAN"}],"senaraiAset":[{"bil":1,"noSiriPendaftaran":"...","keteranganAset":"...","tarikhPenempatan":"dd/mm/yyyy","statusFizikal":"Baik"}]}
+
+BLOK TANDATANGAN (sumber pegawai):
+- (b) Disahkan oleh → "sumber":"DISAHKAN"  (Penyelia Lokasi — penjaga ruang)
+- (a) Disediakan oleh → "sumber":"DISEDIAKAN" (KJ/KU — penyedia borang)
+Senaraikan pegawai (b) dahulu. Jika hanya satu blok ada, gunakan "sumber" yang berkenaan.
 
 PERATURAN KOD LOKASI (salin tepat seperti tercetak, JANGAN tambah atau buang segmen):
 - Bangunan: 130101 / BGN / ALA / 01 / B01  (kod / BGN / blok / aras / bilik)

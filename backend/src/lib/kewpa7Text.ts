@@ -13,6 +13,12 @@ export interface Kewpa7Officer {
   id: string;
   nama: string;
   jawatan: string;
+  /**
+   * Sumber nama dalam borang: `DISAHKAN` = blok (b) *Disahkan oleh* (Penyelia Lokasi —
+   * penjaga ruang), `DISEDIAKAN` = blok (a) *Disediakan oleh* (KJ/KU — penyedia borang).
+   * `undefined` apabila borang tidak mempunyai kedua-dua blok.
+   */
+  sumber?: 'DISAHKAN' | 'DISEDIAKAN';
 }
 
 export interface Kewpa7Asset {
@@ -223,14 +229,25 @@ export function parseKewpa7Officers(lines: string[]): Kewpa7Officer[] {
 
   // Dua blok tandatangan + dua nama: susunan lajur kiri→kanan ialah (a) Disediakan, (b) Disahkan.
   // "Disahkan oleh" dianggap penyelia lokasi, jadi didahulukan sebagai pegawai utama.
-  const ordered =
-    hasVerifiedBlock && hasPreparedBlock && found.length === 2 ? [found[1], found[0]] : found;
+  const duaBlok = hasVerifiedBlock && hasPreparedBlock && found.length >= 2;
+  const ordered = duaBlok ? [found[1], found[0], ...found.slice(2)] : found;
 
-  return ordered.map((entry, index) => ({
-    id: `OFF-${index + 1}`,
-    nama: entry.nama,
-    jawatan: entry.jawatan,
-  }));
+  return ordered.map((entry, index) => {
+    const sumber: Kewpa7Officer['sumber'] = duaBlok
+      ? index === 0
+        ? 'DISAHKAN'
+        : index === 1
+          ? 'DISEDIAKAN'
+          : undefined
+      : undefined;
+
+    return {
+      id: `OFF-${index + 1}`,
+      nama: entry.nama,
+      jawatan: entry.jawatan,
+      ...(sumber ? { sumber } : {}),
+    };
+  });
 }
 
 /**

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { parseKewpa7Multi, parseKewpa7Officers, parseKewpa7Text, parseOfficerEntry } from './kewpa7Text';
 
 describe('parseKewpa7Multi', () => {
@@ -352,6 +352,34 @@ describe('parseKewpa7Officers', () => {
   it('memulangkan senarai kosong apabila tiada pegawai dinyatakan', () => {
     expect(parseKewpa7Officers(['Senarai Aset', 'KPT/PKS/H/07/13 Mesin Larik'])).toEqual([]);
   });
+
+  it('menanda (b) Disahkan sebagai penjaga dan (a) Disediakan sebagai penyedia', () => {
+    const officers = parseKewpa7Officers([
+      '(a) Disediakan oleh :                     (b) Disahkan oleh :',
+      'Nama : Wilson Bin Intai                    Nama : MARGRET AK. JENANG',
+      'Jawatan : PPPT                             Jawatan : PENYELIA ASRAMA',
+    ]);
+
+    expect(officers).toHaveLength(2);
+    // (b) Disahkan didahulukan sebagai pegawai utama.
+    expect(officers[0]).toMatchObject({
+      nama: 'MARGRET AK. JENANG',
+      jawatan: 'PENYELIA ASRAMA',
+      sumber: 'DISAHKAN',
+    });
+    expect(officers[1]).toMatchObject({
+      nama: 'Wilson Bin Intai',
+      jawatan: 'PPPT',
+      sumber: 'DISEDIAKAN',
+    });
+  });
+
+  it('tidak menanda sumber apabila hanya satu blok tandatangan dikesan', () => {
+    const officers = parseKewpa7Officers(['Disediakan oleh', 'Nama: Wong Mei Ling', 'Jawatan: PPAJ']);
+
+    expect(officers[0]).toMatchObject({ nama: 'Wong Mei Ling', jawatan: 'PPAJ' });
+    expect(officers[0].sumber).toBeUndefined();
+  });
 });
 
 /**
@@ -481,8 +509,13 @@ describe('parseKewpa7Text — borang KAW sebenar (PDF contoh)', () => {
 
   it('memadankan setiap lajur Nama dengan Jawatan yang betul', () => {
     expect(result?.pegawaiBertanggungjawabList).toEqual([
-      { id: 'OFF-1', nama: 'YAYAH BIN MOHAMAD OSMAN', jawatan: 'PEMANDU KENDERAAN' },
-      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+      {
+        id: 'OFF-1',
+        nama: 'YAYAH BIN MOHAMAD OSMAN',
+        jawatan: 'PEMANDU KENDERAAN',
+        sumber: 'DISAHKAN',
+      },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT', sumber: 'DISEDIAKAN' },
     ]);
   });
 });
@@ -517,8 +550,13 @@ describe('parseKewpa7Multi — borang BGN sebenar (PDF contoh)', () => {
 
   it('mendahulukan pegawai "Disahkan oleh" sebagai pegawai utama', () => {
     expect(hasil[0].pegawaiBertanggungjawabList).toEqual([
-      { id: 'OFF-1', nama: 'AWANG ZULHANNAN BIN HJ. AWANG MOHAMAD', jawatan: 'PENYELIA ASRAMA' },
-      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+      {
+        id: 'OFF-1',
+        nama: 'AWANG ZULHANNAN BIN HJ. AWANG MOHAMAD',
+        jawatan: 'PENYELIA ASRAMA',
+        sumber: 'DISAHKAN',
+      },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT', sumber: 'DISEDIAKAN' },
     ]);
   });
 });
@@ -599,8 +637,13 @@ describe('parseKewpa7Text — susun atur pdf.js (baris aset dua baris)', () => {
 
   it('membaca blok tandatangan satu lajur tanpa menggabungkan jawatan', () => {
     expect(result?.pegawaiBertanggungjawabList).toEqual([
-      { id: 'OFF-1', nama: 'YAYAH BIN MOHAMAD OSMAN', jawatan: 'PEMANDU KENDERAAN' },
-      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT' },
+      {
+        id: 'OFF-1',
+        nama: 'YAYAH BIN MOHAMAD OSMAN',
+        jawatan: 'PEMANDU KENDERAAN',
+        sumber: 'DISAHKAN',
+      },
+      { id: 'OFF-2', nama: 'Wilson Bin Intai', jawatan: 'PPPT', sumber: 'DISEDIAKAN' },
     ]);
   });
 

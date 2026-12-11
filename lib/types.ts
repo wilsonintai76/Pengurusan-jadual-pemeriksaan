@@ -433,6 +433,11 @@ export interface PegawaiBertanggungjawab {
   jawatan?: string;
   emel?: string;
   tel?: string;
+  /**
+   * Asal nama dalam KEW.PA-7: `DISAHKAN` = (b) Disahkan oleh (Penyelia Lokasi — penjaga
+   * ruang), `DISEDIAKAN` = (a) Disediakan oleh (KJ/KU — penyedia borang, bukan penjaga).
+   */
+  sumber?: 'DISAHKAN' | 'DISEDIAKAN';
 }
 
 /** Bangunan / blok kampus — pin peta ditetapkan pentadbir melalui `backend/routes/buildings.ts`. */

@@ -48,6 +48,11 @@ export default function Kewpa7UploadModal({
    * PDF yang sama boleh memilih pegawai tersebut tanpa menunggu muat semula.
    */
   const [pegawaiBaharu, setPegawaiBaharu] = useState<UserSession[]>([]);
+  /**
+   * Pegawai daripada blok **(a) Disediakan oleh** (KJ/KU). Ia penyedia borang, bukan penjaga
+   * ruang — dipaparkan sebagai rujukan sahaja supaya pengguna tidak perlu memadamnya.
+   */
+  const [penyediaKewpa7, setPenyediaKewpa7] = useState<PegawaiBertanggungjawab[]>([]);
   /** Senarai pegawai untuk pemilih: direktori + pegawai yang baru didaftarkan. */
   const semuaPegawai = useMemo(() => {
     const peta = new Map<string, UserSession>();
@@ -191,6 +196,11 @@ export default function Kewpa7UploadModal({
       const nama = String((entry as { nama?: unknown })?.nama ?? '').trim();
       if (!nama) return null;
 
+      // (b) Disahkan oleh = Penyelia Lokasi (penjaga ruang); (a) Disediakan oleh = KJ/KU.
+      const sumber = (entry as { sumber?: unknown })?.sumber;
+      const tandaSumber: Pick<PegawaiBertanggungjawab, 'sumber'> =
+        sumber === 'DISAHKAN' || sumber === 'DISEDIAKAN' ? { sumber } : {};
+
       const directory =
         officerBaruRef.current.get(nama.toLowerCase()) ??
         semuaPegawai.find((officer) => officer.name.trim().toLowerCase() === nama.toLowerCase());
@@ -201,6 +211,7 @@ export default function Kewpa7UploadModal({
           jawatan: directory.role,
           emel: directory.email,
           tel: directory.phone,
+          ...tandaSumber,
         };
       }
 
@@ -208,6 +219,7 @@ export default function Kewpa7UploadModal({
         id: `NEW:${nama}`,
         nama,
         jawatan: String((entry as { jawatan?: unknown })?.jawatan ?? '').trim(),
+        ...tandaSumber,
       };
     });
 
@@ -308,6 +320,7 @@ export default function Kewpa7UploadModal({
       pegawaiBertanggungjawabList: [],
       senaraiAset: [],
     });
+    setPenyediaKewpa7([]);
     terapkanSemakan(null);
     setStep('review');
   };
@@ -317,11 +330,18 @@ export default function Kewpa7UploadModal({
     d: any,
     matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null
   ) => {
+    const pegawaiKewpa7 = mapExtractedOfficers(d.pegawaiBertanggungjawabList);
+    // Penjaga ruang = blok (b) Disahkan oleh (Penyelia Lokasi). Penyedia (a) dipaparkan
+    // sebagai rujukan sahaja; jika borang tiada blok (b), guna senarai penuh sebagai sandaran.
+    const pengesah = pegawaiKewpa7.filter((officer) => officer.sumber !== 'DISEDIAKAN');
+    const penyedia = pegawaiKewpa7.filter((officer) => officer.sumber === 'DISEDIAKAN');
+    setPenyediaKewpa7(penyedia);
+
     setFormData({
       bahagian: d.bahagian || '',
       lokasi: d.lokasi || '',
       kodLokasi: d.kodLokasi || '',
-      pegawaiBertanggungjawabList: mapExtractedOfficers(d.pegawaiBertanggungjawabList),
+      pegawaiBertanggungjawabList: pengesah.length ? pengesah : pegawaiKewpa7,
       senaraiAset: d.senaraiAset || [],
     });
     setMatchedLocation(matched);
@@ -585,6 +605,13 @@ export default function Kewpa7UploadModal({
     try {
       const officerList: PegawaiBertanggungjawab[] = [];
       const createdOfficers: Array<{ nama: string; credentials: IssuedCredentials | null }> = [];
+      /**
+       * Jawatan tercetak dalam KEW.PA-7 (cth "PENYELIA ASRAMA", "PPPT") ialah gelaran HR —
+       * bukan antara 8 peranan PBAC. Ia tidak didaftarkan sebagai jawatan sistem: pegawai
+       * didaftarkan tanpa jawatan, kemudian lantikan **Penyelia Lokasi** bagi ruang ini
+       * (dibuat oleh `syncCustodians` semasa simpan yang sama) memberi akses penjaga ruang.
+       */
+      const perananPendaftaran = '';
       // Pegawai yang baru didaftarkan dalam percubaan ini — id sebenar menggantikan `NEW:`
       // supaya cubaan semula tidak mencipta akaun pendua.
       const senaraiBaharu = [...(formData.pegawaiBertanggungjawabList || [])];
@@ -604,7 +631,7 @@ export default function Kewpa7UploadModal({
             const result = await dataApi.officers.createAccount({
               nama: officer.nama,
               dept: selectedDeptCode,
-              role: officer.jawatan || '',
+              role: perananPendaftaran,
             });
             if (result.credentials) {
               createdOfficers.push({ nama: result.officer.name, credentials: result.credentials });
@@ -622,7 +649,7 @@ export default function Kewpa7UploadModal({
             const created = await dataApi.officers.createDirectoryOfficer({
               nama: officer.nama,
               dept: selectedDeptCode,
-              role: officer.jawatan || '',
+              role: perananPendaftaran,
             });
             createdOfficers.push({ nama: created.name, credentials: null });
             ingatOfficer(created);
@@ -1236,13 +1263,25 @@ export default function Kewpa7UploadModal({
                   </div>
 
                   <p className="text-[11px] text-slate-500">
-                    Diekstrak daripada blok <strong>(a) Disediakan oleh</strong> dan{' '}
-                    <strong>(b) Disahkan oleh</strong> — <strong>(b) Disahkan</strong> dianggap Penyelia Lokasi
-                    dan didahulukan. Hanya pegawai berperanan{' '}
-                    <strong>Penyelia Lokasi (PL)</strong> atau <strong>Ketua Jabatan / Unit (KJ/KU)</strong>{' '}
-                    disenaraikan; padam mana-mana nama lain yang diekstrak sebelum menyimpan. Nama yang tiada
-                    dalam <strong>Direktori Pegawai</strong> akan didaftarkan automatik ke direktori.
+                    Mengikut standard borang: <strong>(a) Disediakan oleh</strong> ialah{' '}
+                    <strong>KJ/KU</strong> (penyedia) dan <strong>(b) Disahkan oleh</strong> ialah{' '}
+                    <strong>Penyelia Lokasi</strong> (penjaga ruang). Sistem hanya menyimpan blok{' '}
+                    <strong>(b)</strong> sebagai Pegawai Bertanggungjawab — penyedia dipaparkan sebagai
+                    rujukan, jadi tiada nama perlu dipadam. Nama yang tiada dalam{' '}
+                    <strong>Direktori Pegawai</strong> akan didaftarkan automatik.
                   </p>
+
+                  {penyediaKewpa7.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                      <span className="font-bold">(a) Disediakan oleh (KJ/KU):</span>{' '}
+                      {penyediaKewpa7
+                        .map((officer) => `${officer.nama}${officer.jawatan ? ` — ${officer.jawatan}` : ''}`)
+                        .join('; ')}
+                      <span className="mt-0.5 block text-[10px] text-slate-500">
+                        Tidak disimpan sebagai penjaga ruang dan tidak memerlukan tindakan.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="space-y-2 pt-1">
                     {(formData.pegawaiBertanggungjawabList || []).map((officer, idx) => {
