@@ -756,7 +756,7 @@ export default function Kewpa7UploadModal({
       // Data borang TIDAK dibuang: modal kekal terbuka supaya pentadbir boleh betulkan
       // dan tekan Simpan semula tanpa memuat naik semula KEW.PA-7.
       alert(
-        `Gagal mendaftar lokasi "${formData.lokasi}" (${formData.kodLokasi}): ${mesej}\n\nSemua maklumat dalam borang ini masih ada — tekan "Simpan Kemaskini Aset ke D1" sekali lagi untuk mencuba semula.`
+        `Gagal mendaftar lokasi "${formData.lokasi}" (${formData.kodLokasi}): ${mesej}\n\nSemua maklumat dalam borang ini masih ada — tekan "Simpan" sekali lagi untuk mencuba semula.`
       );
     } finally {
       setIsSaving(false);
@@ -1570,8 +1570,8 @@ export default function Kewpa7UploadModal({
                   {isSaving
                     ? 'Menyimpan...'
                     : matchedLocation
-                      ? 'Kemaskini Ruang Sedia Ada'
-                      : 'Simpan Kemaskini Aset ke D1'}
+                      ? 'Kemaskini'
+                      : 'Simpan'}
                 </span>
               </button>
             )}
