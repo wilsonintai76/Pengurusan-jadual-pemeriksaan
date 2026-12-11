@@ -4,6 +4,7 @@ import { LocationInfo, PegawaiBertanggungjawab, RoleAssignment, UserSession } fr
 import { useBuildings, useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveManageScope, canManageLocation } from '@/lib/manageScope';
 import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
+import { adaPenyeliaLokasi, padanPenapisPenyelia, type PenapisPenyelia } from '@/lib/penjagaLokasi';
 import { assetCsvFileName, buildAssetCsv, downloadCsv } from '@/lib/assetCsv';
 import { formatTarikhMY } from '@/lib/tarikh';
 import { dataApi } from '@/lib/dataApi';
@@ -56,6 +57,8 @@ export default function DirektoriLokasiSection({
   const [selectedBangunan, setSelectedBangunan] = useState('');
   const [selectedAras, setSelectedAras] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
+  /** Liputan penyelia: '' (semua) | 'ADA' | 'TIADA'. */
+  const [penapisPenyelia, setPenapisPenyelia] = useState<PenapisPenyelia>('');
   const [viewMode, setViewMode] = useState<'list' | 'map' | 'bangunan'>('list');
   const [highlightMapLocationId, setHighlightMapLocationId] = useState<string | undefined>(undefined);
 
@@ -450,8 +453,17 @@ export default function DirektoriLokasiSection({
       const matchAras =
         selectedAras && bangunanBerkenaan ? (loc.aras || '').trim() === selectedAras : true;
       const matchStatus = selectedStatus ? loc.statusPemeriksaan === selectedStatus : true;
+      const matchPenyelia = padanPenapisPenyelia(loc.penjaga, penapisPenyelia);
 
-      return matchSearch && matchDept && matchJenis && matchBangunan && matchAras && matchStatus;
+      return (
+        matchSearch &&
+        matchDept &&
+        matchJenis &&
+        matchBangunan &&
+        matchAras &&
+        matchStatus &&
+        matchPenyelia
+      );
     });
   }, [
     locations,
@@ -461,6 +473,7 @@ export default function DirektoriLokasiSection({
     selectedBangunan,
     selectedAras,
     selectedStatus,
+    penapisPenyelia,
   ]);
 
   // Senarai bangunan/blok sebenar daripada data KEW.PA-7 (luar bangunan diasingkan)
@@ -499,11 +512,7 @@ export default function DirektoriLokasiSection({
     const selesai = locations.filter((l) => l.statusPemeriksaan === 'Selesai').length;
     const sedang = locations.filter((l) => l.statusPemeriksaan === 'Sedang Dijalankan').length;
     const belum = locations.filter((l) => l.statusPemeriksaan === 'Belum Mula').length;
-    const berpenjaga = locations.filter((l) => {
-      const nama = (l.penjaga || '').trim();
-      return nama !== '' && nama !== '-';
-    }).length;
-    const tanpaPenjaga = total - berpenjaga;
+    const berpenjaga = locations.filter((l) => adaPenyeliaLokasi(l.penjaga)).length;    const tanpaPenjaga = total - berpenjaga;
     const totalAset = locations.reduce((acc, curr) => acc + (curr.anggaranAset || 0), 0);
 
     return { total, selesai, sedang, belum, berpenjaga, tanpaPenjaga, totalAset };
@@ -635,16 +644,30 @@ export default function DirektoriLokasiSection({
           </span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setPenapisPenyelia('TIADA')}
+          disabled={stats.tanpaPenjaga === 0}
+          title={
+            stats.tanpaPenjaga === 0
+              ? 'Semua ruang sudah mempunyai penyelia'
+              : `Senaraikan ${stats.tanpaPenjaga} ruang yang belum ada penyelia`
+          }
+          className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
+            penapisPenyelia === 'TIADA'
+              ? 'border-rose-300 ring-2 ring-rose-200'
+              : 'border-slate-200 hover:border-sky-300 hover:shadow-sm'
+          } disabled:cursor-default`}
+        >
           <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">Penjaga Ruang</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-sky-700 font-mono">{stats.berpenjaga}</span>
             <span className="text-xs text-sky-600">ruang</span>
           </div>
-          <span className="text-[10px] text-slate-400 mt-1 block">
-            {stats.tanpaPenjaga > 0 ? `${stats.tanpaPenjaga} ruang belum ada penjaga` : 'Semua ruang ada penjaga'}
+          <span className={`text-[10px] mt-1 block ${stats.tanpaPenjaga > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}`}>
+            {stats.tanpaPenjaga > 0 ? `${stats.tanpaPenjaga} ruang belum ada penyelia` : 'Semua ruang ada penjaga'}
           </span>
-        </div>
+        </button>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider block">Bangunan / Blok</span>
@@ -691,6 +714,60 @@ export default function DirektoriLokasiSection({
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+        {/* Liputan Penyelia Lokasi — pentadbir boleh semak ruang yang belum ada penyelia */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            Penyelia Lokasi:
+          </span>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
+            <button
+              type="button"
+              onClick={() => setPenapisPenyelia('')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                penapisPenyelia === ''
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Semua ({stats.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPenapisPenyelia('ADA')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition ${
+                penapisPenyelia === 'ADA'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-emerald-700 hover:text-emerald-800'
+              }`}
+            >
+              Ada Penyelia ({stats.berpenjaga})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPenapisPenyelia('TIADA')}
+              disabled={stats.tanpaPenjaga === 0}
+              title={
+                stats.tanpaPenjaga === 0
+                  ? 'Semua ruang sudah mempunyai penyelia'
+                  : 'Senaraikan ruang yang belum mempunyai Pegawai Penjaga / Penyelia Lokasi'
+              }
+              className={`px-3 py-1.5 rounded-lg font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                penapisPenyelia === 'TIADA'
+                  ? 'bg-rose-600 text-white shadow-2xs'
+                  : 'text-rose-700 hover:text-rose-800'
+              }`}
+            >
+              Tiada Penyelia ({stats.tanpaPenjaga})
+            </button>
+          </div>
+          {penapisPenyelia === 'TIADA' && stats.tanpaPenjaga > 0 && (
+            <span className="text-[11px] text-rose-700 font-semibold flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" />
+              {filteredLocations.length} ruang belum dilantik penyelia — muat turun CSV untuk tindakan susulan.
+            </span>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
           
           {/* Search Keyword */}
@@ -803,9 +880,21 @@ export default function DirektoriLokasiSection({
         </div>
 
         {/* Active Filter Tags */}
-        {(searchTerm || selectedDept || selectedJenis || selectedBangunan || selectedAras || selectedStatus) && (
+        {(searchTerm || selectedDept || selectedJenis || selectedBangunan || selectedAras || selectedStatus || penapisPenyelia) && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
             <span className="text-[11px] font-semibold text-slate-500">Penapis Aktif:</span>
+            {penapisPenyelia && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] flex items-center gap-1 border ${
+                  penapisPenyelia === 'TIADA'
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                }`}
+              >
+                Penyelia: {penapisPenyelia === 'TIADA' ? 'Tiada Penyelia' : 'Ada Penyelia'}
+                <button onClick={() => setPenapisPenyelia('')} className="hover:text-rose-600"><X className="w-3 h-3" /></button>
+              </span>
+            )}
             {selectedDept && (
               <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md font-mono text-[11px] flex items-center gap-1">
                 Jabatan: {selectedDept}
@@ -856,6 +945,7 @@ export default function DirektoriLokasiSection({
                 setSelectedBangunan('');
                 setSelectedAras('');
                 setSelectedStatus('');
+                setPenapisPenyelia('');
               }}
               className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold ml-2 underline"
             >
@@ -1066,6 +1156,11 @@ export default function DirektoriLokasiSection({
                                 </div>
                               ))}
                             </div>
+                          ) : !adaPenyeliaLokasi(loc.penjaga) ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-md border border-rose-200">
+                              <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                              <span>Belum Dilantik</span>
+                            </span>
                           ) : (
                             <div>
                               <div className="font-semibold text-slate-900 flex items-center gap-1.5 text-xs">
