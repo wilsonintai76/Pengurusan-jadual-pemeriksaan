@@ -17,6 +17,11 @@ const defaultSettings = (): SystemSettingsRecord => ({
   enforceCustodianGuard: true,
   enforceMaintenanceJustification: true,
   namaInstitusi: 'Politeknik Kuching Sarawak',
+  namaUnitAset: '',
+  pegawaiAsetUtama: '',
+  ketuaUnitAset: '',
+  emelUnitAset: '',
+  telefonUnitAset: '',
 });
 
 const KV_SETTINGS_KEY = 'system_settings';

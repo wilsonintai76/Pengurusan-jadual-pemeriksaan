@@ -91,6 +91,14 @@ export interface SystemSettingsRecord {
   enforceCustodianGuard: boolean;
   enforceMaintenanceJustification: boolean;
   namaInstitusi: string;
+  /** Profil Unit Pengurusan Aset (dipaparkan pada tetapan & surat). */
+  namaUnitAset?: string;
+  pegawaiAsetUtama?: string;
+  /** Ketua Unit Pengurusan Aset (UPA) — pegawai tertinggi unit aset. */
+  ketuaUnitAset?: string;
+  emelUnitAset?: string;
+  telefonUnitAset?: string;
+  kodInstitusi?: string;
   /** Imej peta kampus (R2) untuk penetapan pin/kotak bangunan. */
   petaKampusKey?: string;
   petaKampusNama?: string;

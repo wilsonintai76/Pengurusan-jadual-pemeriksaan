@@ -642,6 +642,22 @@ export default function TetapanSection({
             </div>
 
             <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Ketua Unit Pengurusan Aset (UPA)
+              </label>
+              <input
+                type="text"
+                value={formData.ketuaUnitAset}
+                onChange={(e) => setFormData({ ...formData, ketuaUnitAset: e.target.value })}
+                placeholder="cth: Mohd Saiful Fadli Bin Maidin"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none"
+              />
+              <span className="text-[10px] text-slate-400 mt-0.5 block">
+                Pegawai tertinggi yang mengetuai Unit Pengurusan Aset (berbeza daripada Pegawai Aset Utama).
+              </span>
+            </div>
+
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Emel Rasmi Unit Aset</label>
               <input
                 type="email"

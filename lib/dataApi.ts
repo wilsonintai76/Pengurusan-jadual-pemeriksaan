@@ -677,6 +677,7 @@ export const dataApi = {
         kodInstitusi: data.kodInstitusi ?? '',
         namaUnitAset: data.namaUnitAset ?? '',
         pegawaiAsetUtama: data.pegawaiAsetUtama ?? '',
+        ketuaUnitAset: data.ketuaUnitAset ?? '',
         emelUnitAset: data.emelUnitAset ?? '',
         telefonUnitAset: data.telefonUnitAset ?? '',
         petaKampusKey: data.petaKampusKey,
@@ -744,6 +745,7 @@ export const EMPTY_SETTINGS: SystemSettings = {
   kodInstitusi: '',
   namaUnitAset: '',
   pegawaiAsetUtama: '',
+  ketuaUnitAset: '',
   emelUnitAset: '',
   telefonUnitAset: '',
 };

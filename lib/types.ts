@@ -516,6 +516,8 @@ export interface SystemSettings {
   kodInstitusi: string;
   namaUnitAset: string;
   pegawaiAsetUtama: string;
+  /** Nama Ketua Unit Pengurusan Aset (UPA) — penyelia tertinggi unit aset. */
+  ketuaUnitAset: string;
   emelUnitAset: string;
   telefonUnitAset: string;
   /** Imej peta kampus (R2) untuk penetapan pin/kotak bangunan. */
