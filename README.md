@@ -635,6 +635,22 @@ tersekat pada jabatan sendiri; `Penyelia Lokasi + PP` → tersekat pada lokasi s
 `ALREADY_ASSIGNED` — dipulangkan dalam `codes[]` bersama `reasons[]`, dan direkodkan ke
 `pbac_audit_logs` (PERMIT/DENY + `actedAsRole` + `reason`).
 
+### Status Pemeriksaan Lokasi (4 keadaan)
+
+Direktori Lokasi memaparkan satu lajur **Status Pemeriksaan** dengan empat keadaan
+(`lib/statusLokasi.ts`):
+
+| Keadaan | Maksud | Diterbitkan daripada |
+| --- | --- | --- |
+| **Belum Daftar** | Ruang wujud dalam direktori tetapi **belum didaftarkan** dalam mana-mana jadual pemeriksaan | tiada `jadualId` |
+| **Belum Mula** | Sudah berjadual, pemeriksaan fizikal belum bermula | `inspection_statuses` = Belum Mula |
+| **Sedang Dijalankan** | Sebahagian aset ruang sudah diperiksa | `inspection_statuses` = Sedang Dijalankan |
+| **Selesai Pemeriksaan** | Semua aset ruang selesai diperiksa | `inspection_statuses` = Selesai |
+
+Peratus KPI (Selesai / Sedang / Belum Mula) dikira **hanya ke atas lokasi berjadual**; lokasi
+**Belum Daftar** dipaparkan sebagai kad berasingan (merah) dan tidak menjejaskan peratus. Penapis
+status, kad KPI dan eksport CSV semuanya menggunakan keadaan yang sama.
+
 ## Skrin Pentadbir: Direktori Pegawai (termasuk Peranan & Lantikan)
 
 **Semua pengurusan pengguna dan lantikan berada dalam satu skrin: *Direktori Pegawai*** — satu jadual

@@ -5,6 +5,7 @@ import { useBuildings, useDepartments, useOfficers } from '@/lib/useReferenceDat
 import { deriveManageScope, canManageLocation } from '@/lib/manageScope';
 import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
 import { adaPenyeliaLokasi, padanPenapisPenyelia, type PenapisPenyelia } from '@/lib/penjagaLokasi';
+import { STATUS_LOKASI, statusLokasi, type StatusLokasi } from '@/lib/statusLokasi';
 import { assetCsvFileName, buildAssetCsv, downloadCsv } from '@/lib/assetCsv';
 import { formatTarikhMY } from '@/lib/tarikh';
 import { dataApi } from '@/lib/dataApi';
@@ -19,10 +20,13 @@ import DirektoriBangunanMapView from './DirektoriBangunanMapView';
  * Ini keadaan **perancangan** (diterbitkan daripada ketiadaan `jadualId`), bukan status
  * pemeriksaan tersimpan — `inspection_statuses` kekal Belum Mula / Sedang / Selesai.
  */
-const TANPA_JADUAL = 'TANPA_JADUAL';
+const TANPA_JADUAL: StatusLokasi = 'Belum Daftar';
+
+/** Empat keadaan "Status Pemeriksaan" mengikut urutan paparan. */
+const PILIHAN_STATUS: StatusLokasi[] = [...STATUS_LOKASI];
 
 function labelStatusPenapis(nilai: string): string {
-  return nilai === TANPA_JADUAL ? 'Belum Daftar Jadual' : nilai;
+  return nilai;
 }
 
 interface DirektoriLokasiSectionProps {
@@ -462,12 +466,7 @@ export default function DirektoriLokasiSection({
         selectedBangunan && bangunanBerkenaan ? loc.bangunan === selectedBangunan : true;
       const matchAras =
         selectedAras && bangunanBerkenaan ? (loc.aras || '').trim() === selectedAras : true;
-      const matchStatus = selectedStatus
-        ? selectedStatus === TANPA_JADUAL
-          ? !loc.jadualId
-          : // Status pemeriksaan hanya bermakna bagi lokasi yang didaftar dalam jadual.
-            Boolean(loc.jadualId) && loc.statusPemeriksaan === selectedStatus
-        : true;
+      const matchStatus = selectedStatus ? statusLokasi(loc) === selectedStatus : true;
       const matchPenyelia = padanPenapisPenyelia(loc.penjaga, penapisPenyelia);
 
       return (
@@ -526,13 +525,13 @@ export default function DirektoriLokasiSection({
   //   `penyeliaUnik` = bilangan pegawai unik untuk kad "Jumlah Penyelia".
   // - Status pemeriksaan (Belum Mula / Sedang / Selesai) hanya bermakna bagi lokasi yang
   //   **didaftar dalam jadual pemeriksaan** (`jadualId`). Lokasi tanpa jadual dikira
-  //   sebagai "Belum Daftar Jadual".
+  //   sebagai "Belum Daftar" (lihat `lib/statusLokasi.ts`).
   const stats = useMemo(() => {
     const total = locations.length;
     const berjadual = locations.filter((l) => Boolean(l.jadualId));
-    const selesai = berjadual.filter((l) => l.statusPemeriksaan === 'Selesai').length;
-    const sedang = berjadual.filter((l) => l.statusPemeriksaan === 'Sedang Dijalankan').length;
-    const belum = berjadual.filter((l) => l.statusPemeriksaan === 'Belum Mula').length;
+    const selesai = berjadual.filter((l) => statusLokasi(l) === 'Selesai Pemeriksaan').length;
+    const sedang = berjadual.filter((l) => statusLokasi(l) === 'Sedang Dijalankan').length;
+    const belum = berjadual.filter((l) => statusLokasi(l) === 'Belum Mula').length;
     const berpenjaga = locations.filter((l) => adaPenyeliaLokasi(l.penjaga)).length;
     const tanpaPenjaga = total - berpenjaga;
     const belumDaftar = total - berjadual.length;
@@ -578,7 +577,7 @@ export default function DirektoriLokasiSection({
       const jawatan = penjaga.length ? penjaga.map((p) => p.jawatan || '').join('; ') : loc.penjagaJawatan || '';
       const emel = penjaga.length ? penjaga.map((p) => p.emel || '').join('; ') : loc.penjagaEmel || '';
       const tel = penjaga.length ? penjaga.map((p) => p.tel || '').join('; ') : loc.penjagaTel || '';
-      csv += `${idx + 1},"${loc.kodRuang}","${loc.nama}","${loc.jabatan}","${loc.bangunan}","${loc.aras}","${nama}","${jawatan}","${emel}","${tel}",${loc.anggaranAset},"${loc.statusPemeriksaan}"\n`;
+      csv += `${idx + 1},"${loc.kodRuang}","${loc.nama}","${loc.jabatan}","${loc.bangunan}","${loc.aras}","${nama}","${jawatan}","${emel}","${tel}",${loc.anggaranAset},"${statusLokasi(loc)}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -742,10 +741,10 @@ export default function DirektoriLokasiSection({
 
         <button
           type="button"
-          onClick={() => setSelectedStatus('Selesai')}
+          onClick={() => setSelectedStatus('Selesai Pemeriksaan')}
           title={`Senaraikan ${stats.selesai} lokasi yang selesai diperiksa`}
           className={`text-left bg-white p-4 rounded-xl border shadow-2xs transition ${
-            selectedStatus === 'Selesai'
+            selectedStatus === 'Selesai Pemeriksaan'
               ? 'border-emerald-300 ring-2 ring-emerald-200'
               : 'border-slate-200 hover:border-emerald-300 hover:shadow-sm'
           }`}
@@ -813,7 +812,7 @@ export default function DirektoriLokasiSection({
           }`}
         >
           <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block">
-            Belum Daftar Jadual
+            Belum Daftar
           </span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-rose-700 font-mono">{stats.belumDaftar}</span>
@@ -993,10 +992,11 @@ export default function DirektoriLokasiSection({
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none font-medium"
             >
               <option value="">Semua Status</option>
-              <option value="Selesai">Selesai</option>
-              <option value="Sedang Dijalankan">Sedang Dijalankan</option>
-              <option value="Belum Mula">Belum Mula</option>
-              <option value={TANPA_JADUAL}>Belum Daftar Jadual</option>
+              {PILIHAN_STATUS.map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1192,9 +1192,6 @@ export default function DirektoriLokasiSection({
                   </tr>
                 ) : (
                   filteredLocations.map((loc, idx) => {
-                    const isSelesai = loc.statusPemeriksaan === 'Selesai';
-                    const isSedang = loc.statusPemeriksaan === 'Sedang Dijalankan';
-
                     return (
                       <tr 
                         key={loc.id} 
@@ -1317,13 +1314,13 @@ export default function DirektoriLokasiSection({
                           </span>
                         </td>
 
-                        {/* 8. Inspection Status */}
+                        {/* 8. Inspection Status — Belum Daftar / Belum Mula / Sedang Dijalankan / Selesai Pemeriksaan */}
                         <td className="py-3.5 px-3">
-                          {isSelesai ? (
+                          {statusLokasi(loc) === 'Selesai Pemeriksaan' ? (
                             <div>
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Selesai</span>
+                                <span>Selesai Pemeriksaan</span>
                               </span>
                               {loc.tarikhTerakhirDiperiksa && (
                                 <span className="block text-[10px] text-slate-400 font-mono mt-0.5">
@@ -1331,15 +1328,23 @@ export default function DirektoriLokasiSection({
                                 </span>
                               )}
                             </div>
-                          ) : isSedang ? (
+                          ) : statusLokasi(loc) === 'Sedang Dijalankan' ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
-                              <Clock className="w-3.5 h-3.5 text-amber-600 animate-spin" />
-                              <span>Sedang Berjalan</span>
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
+                              <span>Sedang Dijalankan</span>
                             </span>
-                          ) : (
+                          ) : statusLokasi(loc) === 'Belum Mula' ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
                               <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
                               <span>Belum Mula</span>
+                            </span>
+                          ) : (
+                            <span
+                              title="Belum didaftarkan dalam mana-mana jadual pemeriksaan"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-md border border-dashed border-rose-300"
+                            >
+                              <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                              <span>Belum Daftar</span>
                             </span>
                           )}
                         </td>
