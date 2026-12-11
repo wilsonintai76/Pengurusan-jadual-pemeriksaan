@@ -1,5 +1,19 @@
 import { Hono } from 'hono';
 import { getAuthUser, requireAuth, requireRole, type AppEnv } from '../middleware/auth';
+import { primaryRoleSql } from '../lib/roles';
+
+/**
+ * Lajur `officers.peranan` telah dibuang (migrasi `2026-11-03-buang-officers-jawatan-peranan`),
+ * jadi label peranan diambil daripada lantikan aktif — satu sumber kebenaran.
+ */
+const OFFICER_SELECT = `SELECT id, nama, department_id, ${primaryRoleSql('officers.id')} AS peranan FROM officers`;
+
+interface AuditOfficer {
+  id: string;
+  nama: string;
+  department_id: string;
+  peranan: string | null;
+}
 
 interface AuditRow {
   id: string;
@@ -81,16 +95,14 @@ export const auditRoute = new Hono<AppEnv>()
       // untuk entri sistem yang dijana tanpa sesi pengguna.
       const userEmail = auth?.emel ?? String(body.userEmail || 'sistem@poliku.edu.my');
       const officer = auth
-        ? await c.env.DB.prepare(
-            'SELECT id, nama, department_id, peranan FROM officers WHERE id = ? LIMIT 1'
-          )
+        ? await c.env.DB.prepare(`${OFFICER_SELECT} WHERE id = ? LIMIT 1`)
             .bind(auth.id)
-            .first<{ id: string; nama: string; department_id: string; peranan: string }>()
+            .first<AuditOfficer>()
         : await c.env.DB.prepare(
-            'SELECT id, nama, department_id, peranan FROM officers WHERE emel = ? COLLATE NOCASE LIMIT 1'
+            `${OFFICER_SELECT} WHERE emel = ? COLLATE NOCASE LIMIT 1`
           )
             .bind(userEmail)
-            .first<{ id: string; nama: string; department_id: string; peranan: string }>();
+            .first<AuditOfficer>();
 
       const fallbackDept = await c.env.DB.prepare(
         'SELECT id FROM departments ORDER BY id ASC LIMIT 1'
@@ -105,7 +117,10 @@ export const auditRoute = new Hono<AppEnv>()
         );
       }
 
-      const id = `LOG-${Date.now().toString(36).toUpperCase()}`;
+      const id = `LOG-${Date.now().toString(36).toUpperCase()}-${Math.random()
+        .toString(36)
+        .slice(2, 6)
+        .toUpperCase()}`;
       const decision = body.decision === 'DENY' ? 'DENY' : 'PERMIT';
       const actedAsRole = officer?.peranan ?? body.actedAsRole ?? body.role ?? 'Sistem';
       const details = JSON.stringify({

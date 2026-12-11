@@ -1,4 +1,4 @@
-# Portal Pengurusan & Pemeriksaan Aset Alih Politeknik Kuching Sarawak (POLIKU)
+﻿# Portal Pengurusan & Pemeriksaan Aset Alih Politeknik Kuching Sarawak (POLIKU)
 
 Sistem pengurusan dan audit fizikal aset alih kerajaan (KEW.PA) berpandukan Pekeliling Perbendaharaan Malaysia (Tatacara Pengurusan Aset Alih Kerajaan).
 
@@ -295,8 +295,11 @@ Selepas setiap mutasi (lantikan, lokasi, muat naik KEW.PA-7) aplikasi memuat sem
 
 ### Satu sumber kebenaran untuk peranan
 
-`role_assignments` ialah satu-satunya sumber kebenaran. Lajur `officers.peranan` hanyalah pilihan manual
-dan **tidak boleh** memaparkan peranan yang tiada lantikan aktif:
+`role_assignments` ialah satu-satunya sumber kebenaran. Lajur warisan `officers.peranan`
+**telah dibuang** oleh migrasi `2026-11-03-buang-officers-jawatan-peranan`; sebarang SQL yang
+masih merujuknya akan gagal dengan `D1_ERROR: no such column: peranan`. Gunakan
+`primaryRoleSql()` ([`backend/src/lib/roles.ts`](backend/src/lib/roles.ts)) atau
+`derivePrimaryRole()` untuk label peranan:
 
 - `resolveDisplayRole(roles, preferred)` — label dipaparkan hanya jika lantikan aktif menyokongnya;
   jika tidak, `derivePrimaryRole()` memilih mengikut keutamaan tetap
@@ -540,7 +543,7 @@ Migrasi `backend/migrations/2026-10-30-schedule-siri.sql` (dijalankan automatik 
 
 | Dimensi | Maksud | Kardinaliti | Tempoh | Disimpan di |
 | --- | --- | --- | --- | --- |
-| **Jawatan** | Jawatan hakiki mengikut carta organisasi (HR) | 1 pegawai = **1** | Kekal (`valid_to = NULL`) sehingga ditukar | `officers.peranan` + `role_assignments` |
+| **Jawatan** | Jawatan hakiki mengikut carta organisasi (HR) | 1 pegawai = **1** | Kekal (`valid_to = NULL`) sehingga ditukar | `role_assignments` (skop `DEPARTMENT`) |
 | **Lantikan** | Kuasa bertempoh yang diberi oleh Pengelola | 1 pegawai = **0…n** | Ada `valid_from`/`valid_to` | `role_assignments` |
 
 **Jawatan:** `Ketua Jabatan / Unit (KJ/KU)`, `Ketua Program (KP)`, `Pegawai Aset (PA)`,
@@ -554,14 +557,15 @@ Tiga invarian yang menghalang kekeliruan:
 1. **Jawatan bukan akses.** Jawatan hanya *input* kepada polisi konflik
    (`ASSET_OFFICER_CONFLICT`, `SUPERVISES_LOCATION`).
 2. **Hanya lantikan memberi akses.** Semua gerbang tindakan menyemak `role_assignments`
-   yang sah pada tarikh berkenaan — bukan `officers.peranan`.
+   yang sah pada tarikh berkenaan — bukan lajur `officers.peranan` (sudah dibuang).
 3. **PP ialah lantikan, bukan jawatan.** `POST /api/officers` menolak `PEMERIKSA` dengan
    `400 APPOINTMENT_REQUIRED`; lantikan dibuat melalui *Peranan & Lantikan*.
 
 ### Pegawai berbilang peranan (contoh PPAJ + Penyelia Lokasi + Pemeriksa)
 
 Satu pegawai boleh memegang **lebih daripada satu** peranan serentak. Kesemuanya disimpan sebagai baris
-berasingan dalam `role_assignments`; `officers.peranan` hanya menyimpan **jawatan utama** untuk paparan.
+berasingan dalam `role_assignments`; tiada lajur ringkasan pada `officers` (sudah dibuang), jadi label
+paparan diterbitkan melalui `primaryRoleSql()` / `derivePrimaryRole()`.
 
 | # | Peranan | Kategori | Skop | Tempoh |
 | --- | --- | --- | --- | --- |
@@ -574,7 +578,7 @@ Cara menetapkan:
 
 1. **Peranan & Lantikan → Tambah Peranan** — pilih peranan (berkumpulan Jawatan / Lantikan), skop
    (`DEPARTMENT` atau `LOCATION`), dan tempoh. Untuk peranan jawatan, tandakan
-   *"Jadikan jawatan utama"* supaya `officers.peranan` diselaraskan.
+   *"Jadikan jawatan utama"* untuk menandakan jawatan utama bagi paparan.
 2. **Direktori Pegawai** — lajur jawatan memaparkan lencana `+ N` bagi peranan tambahan
    (contoh `+ PL MK-01`, `+ PP`); kad profil menyenaraikan semua peranan dengan skop & tarikh luput.
 3. **Jadikan Utama** — butang pada kad profil (atau `PUT /api/officers/:id/primary-role`) menukar
