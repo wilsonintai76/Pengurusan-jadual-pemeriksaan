@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+﻿import { useState, useEffect, useMemo } from 'react';
 import SidebarNav from '@/components/SidebarNav';
 import MobileBottomNav from '@/components/MobileBottomNav';
 import TopHeader from '@/components/TopHeader';
@@ -28,26 +28,26 @@ import {
   InspectionSchedule,
   UserSession,
   PbacAuditLog,
-  LaporanPraJkpak,
   LocationInfo,
   SystemSettings,
   Kewpa7Record,
-  DepartmentInfo,
   AppointmentSummary,
   RoleAssignment,
-  PublicStats,
-  AssetHealth,
   RingkasanPerubahanKewpa7,
 } from '@/lib/types';
-import { dataApi, EMPTY_SETTINGS, ApiError, type AssetPayload } from '@/lib/dataApi';
+import { dataApi, type AssetPayload } from '@/lib/dataApi';
 import { invalidateDepartments, loadDepartments } from '@/lib/useReferenceData';
 import { ShieldCheck } from 'lucide-react';
 import { NEW_VERSION_EVENT } from '@/lib/versionWatcher';
-import { ringkasLaporan, teksDokumen } from '@/lib/praJkpak';
-import { normalisasiPematuhanElemen, terbitTahapPematuhan } from '@/lib/laporanPemeriksaan';
-import { UNAUTHORIZED_EVENT, clearSession, fetchAuthMeta, getAuthToken, type AuthSession } from '@/lib/authClient';
-import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
+import { simpanRekodKewpa7 } from '@/lib/simpanKewpa7';
+import { binaCsvJadualPemeriksaan, binaCsvPraJkpak, muatTurunCsv } from '@/lib/eksportApp';
+import { eksportSandaranJson, pulihkanSandaran } from '@/lib/backupApp';
+import { useScheduleActions } from '@/hooks/useScheduleActions';
+import { useProfileActions } from '@/hooks/useProfileActions';
+import { useAppData } from '@/hooks/useAppData';
+import { UNAUTHORIZED_EVENT, clearSession, fetchAuthMeta, getAuthToken } from '@/lib/authClient';
 import ForcePasswordModal from '@/components/modals/ForcePasswordModal';
+import ToastNotification from '@/components/ToastNotification';
 
 /** Tab yang dibenarkan untuk PELAWAT (pengurusan tertinggi, baca-sahaja). */
 const TAB_PELAWAT = ['home', 'praJkpak', 'pekeliling', 'lokasi', 'jabatan', 'direktori'];
@@ -58,12 +58,27 @@ const TAB_PEMANTAU = ['home', 'praJkpak'];
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
-  const [users, setUsers] = useState<UserSession[]>([]);
-  const [schedules, setSchedules] = useState<InspectionSchedule[]>([]);
-  const [auditLogs, setAuditLogs] = useState<PbacAuditLog[]>([]);
-  const [locations, setLocations] = useState<LocationInfo[]>([]);
-  const [settings, setSettings] = useState<SystemSettings>(EMPTY_SETTINGS);
-  const [departments, setDepartments] = useState<DepartmentInfo[]>([]);
+  const {
+    users,
+    setUsers,
+    schedules,
+    setSchedules,
+    auditLogs,
+    setAuditLogs,
+    locations,
+    setLocations,
+    settings,
+    setSettings,
+    departments,
+    setDepartments,
+    isLoadingData,
+    setIsLoadingData,
+    publicStats,
+    assetHealth,
+    reloadFromD1,
+    reloadAuditLogs,
+  } = useAppData();
+
   const [locationDeptFilter, setLocationDeptFilter] = useState<string>('');
   const [showLanding, setShowLanding] = useState<boolean>(() => {
     try {
@@ -75,57 +90,10 @@ export default function App() {
   const [showKewpa7Modal, setShowKewpa7Modal] = useState<boolean>(false);
   const [appointment, setAppointment] = useState<AppointmentSummary | null>(null);
   const [myAssignments, setMyAssignments] = useState<RoleAssignment[]>([]);
-  const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
   // Toast notifications
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
-  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
-  const [assetHealth, setAssetHealth] = useState<AssetHealth | null>(null);
-
-  const reloadFromD1 = async () => {
-    // Tanpa sesi, API menolak data pegawai/lokasi/jadual: muat rujukan awam sahaja.
-    if (!getAuthToken()) {
-      const [departmentList, settingsData, stats] = await Promise.all([
-        dataApi.departments.list(),
-        dataApi.settings.get(),
-        dataApi.publicStats().catch(() => null),
-      ]);
-      setDepartments(departmentList.filter((department) => department.isOperational !== 0));
-      setSettings(settingsData);
-      setPublicStats(stats);
-      return;
-    }
-
-    setPublicStats(null);
-    // Muatan utama tidak boleh bergantung pada audit (khusus pentadbir): satu kegagalan
-    // tidak boleh menjatuhkan seluruh data.
-    const [departmentList, officerList, locationList, scheduleList, settingsData, assetSummary] =
-      await Promise.all([
-        dataApi.departments.list(),
-        dataApi.officers.list(),
-        dataApi.locations.list(),
-        dataApi.schedules.list(),
-        dataApi.settings.get(),
-        dataApi.assetHealth().catch(() => null),
-      ]);
-
-    setDepartments(departmentList.filter((department) => department.isOperational !== 0));
-    setUsers(officerList);
-    setLocations(locationList);
-    setSchedules(scheduleList);
-    setSettings(settingsData);
-    setAssetHealth(assetSummary);
-  };
-
-  /** Jejak audit hanya untuk Pentadbir Sistem (API menolak peranan lain dengan 403). */
-  const reloadAuditLogs = async () => {
-    try {
-      setAuditLogs(await dataApi.audit.list());
-    } catch {
-      setAuditLogs([]);
-    }
-  };
 
   /**
    * Butang **Segerak**: muat semula semua rujukan D1 (jabatan, pegawai, lokasi, jadual,
@@ -183,6 +151,7 @@ export default function App() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Token ditolak oleh Worker (tamat/tidak sah): tutup sesi dan kembali ke landing.
@@ -253,7 +222,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [activeTab, currentUser]);
+  }, [activeTab, currentUser, setDepartments]);
 
   const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
   const [editingSchedule, setEditingSchedule] = useState<InspectionSchedule | null>(null);
@@ -368,22 +337,6 @@ export default function App() {
       .some((email) => String(email).toLowerCase() === emel);
   };
 
-  const handleSaveUserProfile = (updatedUser: UserSession) => {
-    setCurrentUser(updatedUser);
-    try {
-      sessionStorage.setItem('ejas_auth_user', JSON.stringify(updatedUser));
-    } catch (e) {
-      console.error('Error saving user profile to sessionStorage', e);
-    }
-
-    dataApi.officers
-      .save(updatedUser)
-      .then((saved) => {
-        setUsers((prev) => prev.map((u) => (u.email === updatedUser.email ? saved : u)));
-      })
-      .catch((error: Error) => showToast(`Gagal menyimpan profil ke D1: ${error.message}`, 'error'));
-  };
-
   // Print state
   const [printPreview, setPrintPreview] = useState<
     'kewpa10' | 'praJkpak' | 'laporanPemeriksaan' | null
@@ -425,121 +378,25 @@ export default function App() {
     setShowLanding(true);
   };
 
-  const handleAuthSuccess = (session: AuthSession) => {
-    const user = session.user;
-    setCurrentUser(user);
-    try {
-      sessionStorage.setItem('ejas_auth_user', JSON.stringify(user));
-    } catch {
-      // abaikan ralat storan setempat
-    }
-    setShowLanding(false);
-
-    // Kata laluan sementara: paksa tukar sebelum portal digunakan (Worker turut menyekat).
-    if (session.mustChangePassword) {
-      setMustChangePassword(true);
-      showToast('Sila tukar kata laluan sementara anda untuk meneruskan.', 'info');
-      return;
-    }
-
-    showToast(`Selamat kembali, ${user.name} (${user.dept})`, 'success');
-
-    // Muat semula data dengan token baharu — muatan awal berlaku sebelum log masuk.
-    reloadFromD1().catch((error: Error) =>
-      showToast(`Gagal memuatkan data daripada Cloudflare D1: ${error.message}`, 'error')
-    );
-
-    fetchAuthMeta().then((meta) => {
-      setAppointment(meta?.appointment ?? null);
-      setMyAssignments(meta?.assignments ?? []);
-    });
-
-    dataApi.officers
-      .save(user)
-      .then((saved) => {
-        setCurrentUser(saved);
-        try {
-          sessionStorage.setItem('ejas_auth_user', JSON.stringify(saved));
-        } catch {
-          // abaikan ralat storan setempat
-        }
-        setUsers((prev) => {
-          const exists = prev.some((u) => u.email === saved.email);
-          return exists
-            ? prev.map((u) => (u.email === saved.email ? gabungPeranan(saved, u) : u))
-            : [saved, ...prev];
-        });
-      })
-      .catch((error: Error) =>
-        showToast(`Sesi dibuka, tetapi direktori pegawai gagal disegerakkan: ${error.message}`, 'error')
-      );
-  };
-
-  const handleLogout = () => {
-    clearSession();
-    try {
-      sessionStorage.removeItem('ejas_auth_user');
-    } catch {
-      // abaikan ralat storan setempat
-    }
-    setCurrentUser(null);
-    setMustChangePassword(false);
-    setShowUserProfileModal(false);
-    setShowLanding(true);
-    showToast('Anda telah berjaya log keluar dari Portal Pengurusan Aset POLIKU.', 'info');
-  };
-
-/**
- * Respons kemaskini pegawai mungkin tidak membawa senarai peranan; kekalkan
- * peranan sedia ada supaya penapis/statistik capaian tidak hilang sementara.
- */
-const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
-  baharu.roles && baharu.roles.length > 0
-    ? baharu
-    : { ...baharu, roles: lama?.roles ?? [] };
-
-  // User Directory CRUD handlers
-  const handleUpdateUser = (updatedUser: UserSession) => {
-    dataApi.officers
-      .update(updatedUser)
-      .then((saved) => {
-        setUsers((prev) =>
-          prev.map((u) => {
-            const sama = updatedUser.id ? u.id === updatedUser.id : u.email === updatedUser.email;
-            return sama ? gabungPeranan(saved, u) : u;
-          })
-        );
-
-        if (currentUser?.email === updatedUser.email) {
-          setCurrentUser(saved);
-          try {
-            sessionStorage.setItem('ejas_auth_user', JSON.stringify(saved));
-          } catch (e) {
-            console.error(e);
-          }
-        }
-
-        showToast(`Maklumat pegawai ${saved.name} berjaya dikemaskini.`, 'success');
-      })
-      .catch((error: Error) => showToast(`Gagal mengemaskini pegawai: ${error.message}`, 'error'));
-  };
-
-  const handleDeleteUser = (userEmail: string) => {
-    const target = users.find((u) => u.email === userEmail);
-    if (!target) return;
-    if (currentUser?.email === userEmail) {
-      showToast('Tidak boleh memadam akaun pegawai yang sedang aktif log masuk.', 'error');
-      return;
-    }
-
-    dataApi.officers
-      .remove(target.id || userEmail)
-      .then(() => {
-        setUsers((prev) => prev.filter((u) => u.email !== userEmail));
-        showToast(`Pegawai ${target.name} telah dipadam dari direktori.`, 'info');
-      })
-      .catch((error: Error) => showToast(`Gagal memadam pegawai: ${error.message}`, 'error'));
-  };
+  const {
+    handleSaveUserProfile,
+    handleAuthSuccess,
+    handleLogout,
+    handleUpdateUser,
+    handleDeleteUser,
+  } = useProfileActions({
+    currentUser,
+    users,
+    setCurrentUser,
+    setUsers,
+    setShowLanding,
+    setMustChangePassword,
+    setShowUserProfileModal,
+    setAppointment,
+    setMyAssignments,
+    reloadFromD1,
+    showToast,
+  });
 
   // Location Directory CRUD handlers
   const handleAddLocation = (newLoc: LocationInfo, assets?: AssetPayload[]) => {
@@ -589,95 +446,19 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
    * ditutup dan data semakan kekal untuk dicuba semula. Memulangkan ringkasan perubahan
    * aset + penyelia — asas keputusan **cetak semula KEW.PA-7**.
    */
-  const handleSaveKewpa7Record = async (
+  const handleSaveKewpa7Record = (
     record: Kewpa7Record,
     createdLocation?: LocationInfo
-  ): Promise<RingkasanPerubahanKewpa7> => {
-    let ringkasan: RingkasanPerubahanKewpa7 = {
-      aset: { count: record.senaraiAset.length, ditambah: 0, dikemasKini: 0, sama: 0, dipadam: 0 },
-      penjaga: null,
-      adaPerubahan: false,
-      mesej: 'Tiada perubahan data ruang.',
-    };
-
-    if (createdLocation) {
-      const assetPayload = (record.senaraiAset || []).map((asset) => ({
-        noSiriPendaftaran: asset.noSiriPendaftaran,
-        keteranganAset: asset.keteranganAset,
-        tarikhPenempatan: asset.tarikhPenempatan,
-        statusFizikal: asset.statusFizikal,
-        kategori: asset.kategori,
-      }));
-
-      // KEW.PA-7 tanpa blok pegawai tidak sepatutnya mengosongkan penyelia sedia ada.
-      const hasPegawai = (createdLocation.pegawaiBertanggungjawabList ?? []).some((officer) =>
-        officer.nama?.trim()
-      );
-      const locationPayload: Partial<LocationInfo> = { ...createdLocation };
-      if (!hasPegawai) {
-        delete locationPayload.pegawaiBertanggungjawabList;
-        delete locationPayload.penjaga;
-        delete locationPayload.penjagaJawatan;
-        delete locationPayload.penjagaEmel;
-        delete locationPayload.penjagaTel;
-      }
-
-      // Pelayan melakukan upsert ikut kod lokasi: muat naik semula menimpa ruang sedia ada
-      // (nama, bangunan/aras, aset, penyelia) tanpa mencipta ruang pendua.
-      const { location: saved, penjaga } = await dataApi.locations.createWithChanges(
-        locationPayload as LocationInfo
-      );
-      setLocations((prev) => {
-        const exists = prev.some((item) => item.id === saved.id);
-        return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
-      });
-
-      const aset = await dataApi.locations.replaceAssets(saved.id, assetPayload);
-
-      if (record.r2Key) {
-        await dataApi.kewpa7.linkDocument(record.r2Key, saved.id).catch(() => undefined);
-      }
-
-      // Muat semula senarai — kegagalan di sini tidak bermakna simpanan gagal.
-      await reloadFromD1().catch(() => undefined);
-
-      const asetBerubah = aset.ditambah + aset.dikemasKini + aset.dipadam > 0;
-      const penjagaBerubah = penjaga
-        ? penjaga.ditambah + penjaga.dikemasKini + penjaga.dipadam > 0
-        : false;
-      const adaPerubahan = asetBerubah || penjagaBerubah;
-
-      const bahagianAset = `${aset.count} aset (${aset.ditambah} baharu, ${aset.dikemasKini} dikemas kini, ${aset.sama} sama, ${aset.dipadam} dipadam)`;
-      const bahagianPenjaga = penjaga
-        ? `penyelia: ${penjaga.ditambah} baharu, ${penjaga.dikemasKini} berubah, ${penjaga.dipadam} dipadam, ${penjaga.sama} sama`
-        : 'penyelia: tidak disentuh (tiada pegawai dalam borang)';
-
-      ringkasan = {
-        aset,
-        penjaga,
-        adaPerubahan,
-        mesej: adaPerubahan
-          ? `data dikemas kini — ${bahagianAset}; ${bahagianPenjaga}.`
-          : `tiada perubahan data (${bahagianAset}; ${bahagianPenjaga}).`,
-      };
-    }
-
-    addAuditLog({
-      userEmail: currentUser?.email || 'ppa@poliku.edu.my',
-      action: 'kewpa7:upload_auto_extract',
-      resourceId: record.id,
-      decision: 'PERMIT',
-      policyId: 'POL_KEWPA7_AUTOMATED_PREFILL',
-      notes: `PPAJ/PPAU memuat naik KEW.PA-7 bagi ${record.lokasi} (${record.senaraiAset.length} unit aset). ${ringkasan.mesej}`,
+  ): Promise<RingkasanPerubahanKewpa7> =>
+    simpanRekodKewpa7({
+      record,
+      createdLocation,
+      currentUser,
+      setLocations,
+      reloadFromD1,
+      addAuditLog,
+      showToast,
     });
-
-    showToast(
-      `KEW.PA-7 (${record.lokasi}) disimpan — ${ringkasan.mesej}`,
-      ringkasan.adaPerubahan ? 'info' : 'success'
-    );
-
-    return ringkasan;
-  };
 
   // Settings Handlers
   const handleSaveSettings = (newSettings: SystemSettings) => {
@@ -702,25 +483,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
   };
 
   const handleExportFullBackupJSON = () => {
-    const backupData = {
-      version: '1.0.0',
-      exportDate: new Date().toISOString(),
-      institution: settings.namaInstitusi,
-      schedules,
-      users,
-      locations,
-      auditLogs,
-      settings,
-      departments,
-    };
-
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `POLIKU_Asset_Backup_${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    eksportSandaranJson({ settings, schedules, users, locations, auditLogs, departments });
     showToast('Fail sandaran JSON berjaya dimuat turun.', 'success');
   };
 
@@ -728,28 +491,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
-        const parsed = JSON.parse((e.target?.result as string) || '{}');
-        let imported = 0;
-
-        for (const location of parsed.locations ?? []) {
-          await dataApi.locations.create(location);
-          imported += 1;
-        }
-
-        for (const officer of parsed.users ?? []) {
-          await dataApi.officers.save(officer);
-          imported += 1;
-        }
-
-        for (const schedule of parsed.schedules ?? []) {
-          await dataApi.schedules.create(schedule);
-          imported += 1;
-        }
-
-        if (parsed.settings) {
-          await dataApi.settings.save(parsed.settings);
-        }
-
+        const imported = await pulihkanSandaran(JSON.parse((e.target?.result as string) || '{}'));
         await reloadFromD1();
         showToast(`Sandaran berjaya dipulihkan ke Cloudflare D1 (${imported} rekod diimport).`, 'success');
       } catch (err) {
@@ -759,120 +501,19 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
     reader.readAsText(file);
   };
 
-  // Schedule CRUD
-  const handleSaveSchedule = (scheduleData: Partial<InspectionSchedule>) => {
-    if (editingSchedule) {
-      dataApi.schedules
-        .update(editingSchedule.id, scheduleData)
-        .then((saved) => {
-          setSchedules((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
-          showToast(`Jadual ${saved.kod || saved.lokasi} berjaya dikemaskini.`, 'success');
-        })
-        .catch((error: Error) => showToast(`Gagal mengemaskini jadual: ${error.message}`, 'error'));
-    } else {
-      if (scheduleData.kumpulanAras && scheduleData.kumpulanAras.length > 0) {
-        dataApi.schedules
-          .createKumpulan(scheduleData)
-          .then((saved) => {
-            setSchedules((prev) => [...saved, ...prev]);
-            showToast(`${saved.length} jadual aras berjaya didaftarkan.`, 'success');
-          })
-          .catch((error: Error) => showToast(`Gagal mendaftar jadual aras: ${error.message}`, 'error'));
-      } else {
-        dataApi.schedules
-          .create(scheduleData)
-          .then((saved) => {
-            setSchedules((prev) => [saved, ...prev]);
-            showToast(`Jadual bagi ${saved.lokasi} berjaya didaftarkan.`, 'success');
-          })
-          .catch((error: Error) => showToast(`Gagal mendaftar jadual: ${error.message}`, 'error'));
-      }
-    }
-
-    setShowScheduleModal(false);
-    setEditingSchedule(null);
-  };
-
-  const handleDeleteSchedule = (id: string) => {
-    const item = schedules.find((s) => s.id === id);
-    if (!item) return;
-
-    if (window.confirm(`Adakah anda pasti untuk memadam jadual pemeriksaan bagi ${item.lokasi}?`)) {
-      dataApi.schedules
-        .remove(id)
-        .then(() => {
-          setSchedules((prev) => prev.filter((s) => s.id !== id));
-          showToast(`Jadual bagi ${item.lokasi} telah dipadam.`, 'info');
-        })
-        .catch((error: Error) => showToast(`Gagal memadam jadual: ${error.message}`, 'error'));
-    }
-  };
-
-  // Claim Location Slot (PBAC disahkan oleh Worker: lantikan + konflik + silang)
-  const handleClaimSlot = (scheduleId: string, slot: 1 | 2) => {
-    const target = schedules.find((s) => s.id === scheduleId);
-    if (!target || !currentUser) return;
-
-    dataApi.schedules
-      .claim(scheduleId, slot)
-      .then((saved) => {
-        setSchedules((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
-        showToast(`Slot Pemeriksa ${slot} bagi ${target.lokasi} berjaya dituntut.`, 'success');
-      })
-      .catch((error: Error) => {
-        const payload =
-          error instanceof ApiError ? (error.data as { reasons?: string[] } | undefined) : undefined;
-        showToast(payload?.reasons?.[0] ?? error.message, 'error');
-      });
-  };
-
-  // Submit KEW.PA-11 & Pra-JKPAK findings
-  const handleSubmitKewpa11 = (
-    scheduleId: string,
-    report: LaporanPraJkpak,
-    kewpa11DocKey: string
-  ) => {
-    dataApi.schedules
-      .update(scheduleId, {
-        status: 'Selesai',
-        kewpa11DocKey,
-        laporanPraJkpak: report,
-      })
-      .then((saved) => {
-        setSchedules((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
-        showToast(
-          `KEW.PA-11 bagi ${saved.lokasi} disimpan ke Cloudflare R2 — status jadual: ${saved.status}.`,
-          'success'
-        );
-      })
-      .catch((error: Error) => showToast(`Gagal menyimpan laporan KEW.PA-11: ${error.message}`, 'error'));
-
-    if (report.rosak > 0) {
-      addAuditLog({
-        userEmail: currentUser?.email || 'pemeriksa@poliku.edu.my',
-        action: 'report:kewpa11_submit',
-        resourceId: scheduleId,
-        decision: 'PERMIT',
-        policyId: 'POL_LO_COMPLIANCE_ENFORCED',
-        notes: `Pengesahan aset rosak (${report.rosak} unit) lengkap dengan No. Aduan (${report.noLaporanKerosakan}) dan LO (${report.noPesananKerajaan}).`,
-      });
-    }
-
-    if (report.usang > 0) {
-      addAuditLog({
-        userEmail: currentUser?.email || 'pemeriksa@poliku.edu.my',
-        action: 'report:kewpa11_submit',
-        resourceId: scheduleId,
-        decision: 'PERMIT',
-        policyId: 'POL_IDLE_JUSTIFICATION_REQUIRED',
-        notes: `Justifikasi ${report.usang} unit aset usang didokumenkan mengikut sebab piawai pekeliling untuk syor pelupusan.`,
-      });
-    }
-
-    setShowKewpaModal(false);
-    setActiveKewpaSchedule(null);
-    showToast('Laporan KEW.PA-11 & dapatan Pra-JKPAK berjaya disahkan selesai!', 'success');
-  };
+  const { handleSaveSchedule, handleDeleteSchedule, handleClaimSlot, handleSubmitKewpa11 } =
+    useScheduleActions({
+      schedules,
+      setSchedules,
+      editingSchedule,
+      setShowScheduleModal,
+      setEditingSchedule,
+      currentUser,
+      addAuditLog,
+      showToast,
+      setShowKewpaModal,
+      setActiveKewpaSchedule,
+    });
 
   // Print Triggers
   const handlePrintKewpa10 = () => {
@@ -890,107 +531,25 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
   // CSV Exports
   const handleExportSchedulesCSV = () => {
-    let csv = 'Bil,Kod,Jabatan,Lokasi,Kategori,Kuantiti,TarikhMula,TarikhTamat,Pemeriksa1,Pemeriksa2,Penjaga,Status,Catatan\n';
-    schedules.forEach((d, i) => {
-      csv += `${i + 1},"${d.kod || ''}","${d.jabatan}","${d.lokasi}","${d.kategori}",${d.kuantiti},"${d.tarikhMula}","${d.tarikhTamat}","${d.pemeriksa1}","${d.pemeriksa2}","${d.penjaga || ''}","${d.status}","${d.catatan || ''}"\n`;
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Jadual_Aset_POLIKU_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    muatTurunCsv(
+      `Jadual_Aset_POLIKU_${new Date().toISOString().slice(0, 10)}.csv`,
+      binaCsvJadualPemeriksaan(schedules)
+    );
     showToast('Fail CSV Jadual Pemeriksaan berjaya dimuat turun.', 'success');
   };
 
   const handleExportPraJkpakCSV = () => {
-    let csv =
-      'Bil,Jabatan,Lokasi,JumlahAset,A,B,C,D,E,F,DokumenC,DokumenD,DokumenE,DokumenF,SebabB,CadanganPraJKPAK,TarikhHantar,TahapPematuhan,ElemenFizikal,ElemenRekod,ElemenPenyimpanan,CatatanFizikal,CatatanRekod,CatatanPenyimpanan\n';
-    const selesai = schedules.filter((s) => s.status === 'Selesai' && s.laporanPraJkpak);
-
-    const sel = (nilai: string) => `"${String(nilai).replace(/"/g, '""')}"`;
-
-    selesai.forEach((d, i) => {
-      const ringkasan = ringkasLaporan(d.laporanPraJkpak);
-      const { pecahan } = ringkasan;
-      const dokumen = (kod: 'C' | 'D' | 'E' | 'F') => {
-        const item = ringkasan.dokumen.find((dok) => dok.kod === kod);
-        return item ? teksDokumen(item) : '';
-      };
-      const elemen = ringkasan.elemenLengkap
-        ? normalisasiPematuhanElemen(ringkasan.pematuhanElemen)
-        : null;
-      const tahap = ringkasan.tahapPematuhan ?? (elemen ? terbitTahapPematuhan(elemen) : '');
-
-      csv +=
-        [
-          i + 1,
-          sel(d.jabatan),
-          sel(d.lokasi),
-          ringkasan.jumlahDiperiksa,
-          pecahan.A,
-          pecahan.B,
-          pecahan.C,
-          pecahan.D,
-          pecahan.E,
-          pecahan.F,
-          sel(dokumen('C')),
-          sel(dokumen('D')),
-          sel(dokumen('E')),
-          sel(dokumen('F')),
-          sel(ringkasan.sebabTidakDigunakan),
-          sel(ringkasan.cadangan),
-          sel(ringkasan.tarikhHantar ?? ''),
-          sel(tahap),
-          sel(elemen?.fizikal.status ?? ''),
-          sel(elemen?.rekod.status ?? ''),
-          sel(elemen?.penyimpanan.status ?? ''),
-          sel(elemen?.fizikal.catatan ?? ''),
-          sel(elemen?.rekod.catatan ?? ''),
-          sel(elemen?.penyimpanan.catatan ?? ''),
-        ].join(',') + '\n';
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Kompilasi_Pra_JKPAK_POLIKU_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    muatTurunCsv(
+      `Kompilasi_Pra_JKPAK_POLIKU_${new Date().toISOString().slice(0, 10)}.csv`,
+      binaCsvPraJkpak(schedules)
+    );
     showToast('Fail CSV Laporan Pemeriksaan (JKPAK) berjaya dimuat turun.', 'success');
   };
 
   const praJkpakCount = schedules.filter((s) => s.status === 'Selesai' && s.laporanPraJkpak).length;
 
   const toastNode = toast && (
-    <div className="fixed top-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-md animate-fade-in no-print">
-      <div
-        className={`px-4 py-3 rounded-2xl shadow-lg border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
-          toast.type === 'error'
-            ? 'bg-rose-900 text-white border-rose-800'
-            : toast.type === 'info'
-            ? 'bg-slate-900 text-white border-slate-800'
-            : 'bg-emerald-900 text-white border-emerald-800'
-        }`}
-      >
-        <div className="flex items-center gap-2">
-          {toast.type === 'error' ? (
-            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
-          ) : toast.type === 'info' ? (
-            <Info className="w-4 h-4 text-sky-300 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
-          )}
-          <span>{toast.message}</span>
-        </div>
-        <button onClick={() => setToast(null)} className="text-white/70 hover:text-white p-0.5">
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
+    <ToastNotification toast={toast} onClose={() => setToast(null)} />
   );
 
   // Landing page gate: unauthenticated visitors get the public hero + sign-in form

@@ -41,3 +41,36 @@ export function rancangPerubahanLokasi(
 
   return { tamat, tambah };
 }
+
+export interface LantikanSemak {
+  id: string;
+  roleId: string;
+  scopeId: string | null;
+}
+
+/**
+ * Perancang penamatan lantikan semasa menyimpan dialog pegawai.
+ *
+ * Lantikan ber-skop LOCATION diuruskan **hanya** oleh `rancangPerubahanLokasi`
+ * (per ruang). Jika lantikan yang sama turut ditamatkan oleh gelung peranan
+ * biasa, panggilan `end` kedua menerima `ALREADY_ENDED` (409) dan simpan gagal.
+ */
+export function rancangPenamatanLantikan(
+  sedia: LantikanSemak[],
+  ditanda: Record<string, boolean>,
+  lokasiDipilih: Record<string, string[]>,
+  opsyen: {
+    skop: (roleId: string) => string | undefined;
+    berubah: (item: LantikanSemak) => boolean;
+  }
+): RancanganLokasi {
+  const tamatBukanLokasi = sedia
+    .filter((item) => opsyen.skop(item.roleId) !== 'LOCATION')
+    .filter((item) => !ditanda[item.roleId] || opsyen.berubah(item))
+    .map((item) => item.id);
+
+  const lokasiSedia = sedia.filter((item) => opsyen.skop(item.roleId) === 'LOCATION');
+  const rancanganLokasi = rancangPerubahanLokasi(lokasiSedia, lokasiDipilih);
+
+  return { tamat: [...tamatBukanLokasi, ...rancanganLokasi.tamat], tambah: rancanganLokasi.tambah };
+}

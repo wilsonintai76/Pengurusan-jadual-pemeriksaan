@@ -1,128 +1,30 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Users, Search, Plus, Edit3, Trash2, Eye, AlertTriangle, X, Building2, ShieldCheck, FileSpreadsheet, ArrowUpDown, BadgeCheck, Copy, KeyRound, UserCheck } from 'lucide-react';
+﻿import React, { useEffect, useState, useMemo } from 'react';
+import { Users, Search, Plus, X, FileSpreadsheet, ArrowUpDown } from 'lucide-react';
 import { useDepartments } from '@/lib/useReferenceData';
-import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment, RoleScopeType } from '@/lib/types';
-import type { AccessPermission, IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
-import { dataApi } from '@/lib/dataApi';
-import { JAWATAN_ROLES, ROLE_LABELS, ROLE_LABELS_JAWATAN, isRole, normalizeRole, roleIdOf, roleShort, BELUM_DILANTIK } from '@/lib/systemRoles';
-import { rancangPerubahanLokasi } from '@/lib/perananLokasi';
-
-/** Ambang amaran lantikan bakal tamat (hari). */
-const HARI_AMARAN_LUPUT = 60;
-
-/** Peranan yang boleh ditanda terus dalam dialog pegawai (skop mengikut polisi). */
-const PERANAN_BOLEH_DITANDA: Array<{
-  id: string;
-  label: string;
-  ringkas: string;
-  scope: RoleScopeType;
-  nota: string;
-}> = [
-  { id: 'KETUA_JABATAN', label: 'Ketua Jabatan / Unit', ringkas: 'KJ/KU', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
-  { id: 'KETUA_PROGRAM', label: 'Ketua Program', ringkas: 'KP', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
-  { id: 'PEGAWAI_ASET', label: 'Pegawai Aset', ringkas: 'PA', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
-  { id: 'PENOLONG_PEGAWAI_ASET', label: 'Penolong Pegawai Aset', ringkas: 'PPAJ/PPAU', scope: 'DEPARTMENT', nota: 'daftar pegawai & ruang jabatan' },
-  { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi', ringkas: 'PL', scope: 'LOCATION', nota: 'mengurus ruang — boleh pilih berbilang' },
-  { id: 'PEMANTAU', label: 'Pemantau / Penyelia Lokasi', ringkas: 'PMT', scope: 'LOCATION', nota: 'atas nama (PIC KEW.PA-7) — baca-sahaja' },
-  { id: 'PEMERIKSA', label: 'Pegawai Pemeriksa', ringkas: 'PP', scope: 'GLOBAL', nota: 'wajib tarikh lantikan' },
-];
+import { UserSession, SystemRole, DepartmentInfo, LocationInfo, RoleAssignment } from '@/lib/types';
+import type { IssuedCredentials, OfficerAccess, NewOfficerInput } from '@/lib/dataApi';
+import { ApiError, dataApi } from '@/lib/dataApi';
+import { JAWATAN_ROLES, ROLE_LABELS, ROLE_LABELS_JAWATAN, normalizeRole, roleShort, BELUM_DILANTIK } from '@/lib/systemRoles';
+import { rancangPenamatanLantikan } from '@/lib/perananLokasi';
+import { ROLE_CONFIG, DEFAULT_ROLE_CONFIG } from '@/lib/roleConfig';
+import { PERANAN_BOLEH_DITANDA, tamatLalaiPemeriksa } from '@/lib/perananTanda';
+import { HARI_AMARAN_LUPUT, lantikanHampirLuput } from '@/lib/lantikan';
+import PerananLantikanPanel from './direktori/PerananLantikanPanel';
+import HapusPegawaiDialog from './direktori/HapusPegawaiDialog';
+import DaftarPegawaiDialog, { type PegawaiFormData } from './direktori/DaftarPegawaiDialog';
+import KemaskiniPegawaiDialog from './direktori/KemaskiniPegawaiDialog';
+import ButiranPegawaiDialog from './direktori/ButiranPegawaiDialog';
+import DirektoriPegawaiTable from './direktori/DirektoriPegawaiTable';
 
 const hariIni = () => new Date().toISOString().slice(0, 10);
 
-/** Tarikh tamat lantikan pemeriksa lalai — 24 bulan (1PP AM 2.4). */
-const tamatLalaiPemeriksa = (mula: string) => {
-  const d = new Date(`${mula || hariIni()}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + 24);
-  return d.toISOString().slice(0, 10);
-};
-
-/** Jumlah hari sebelum lantikan tamat (null = kekal / tiada tarikh). */
-const hariKeTamat = (validTo?: string | null): number | null => {
-  if (!validTo) return null;
-  const tamat = new Date(`${validTo}T23:59:59`).getTime();
-  if (Number.isNaN(tamat)) return null;
-  return Math.ceil((tamat - Date.now()) / 86_400_000);
-};
-
-/**
- * Pemilih ruang berbilang bagi peranan ber-skop LOCATION.
- *
- * Penyelia Lokasi boleh menyelia beratus ruang (cth. kolej kediaman), jadi satu
- * dropdown tidak memadai: senarai ini menyimpan semua pilihan sedia ada dan hanya
- * menukar ruang yang ditanda pengguna.
- */
-const PemilihLokasiBerbilang: React.FC<{
-  label: string;
-  keterangan: string;
-  lokasi: LocationInfo[];
-  dipilih: string[];
-  onTukar: (senarai: string[]) => void;
-}> = ({ label, keterangan, lokasi, dipilih, onTukar }) => {
-  const [carian, setCarian] = useState('');
-  const dipapar = useMemo(() => {
-    const terpilih = new Set(dipilih);
-    const q = carian.trim().toLowerCase();
-    const asas = q
-      ? lokasi.filter((l) => `${l.kodRuang} ${l.nama} ${l.jabatan}`.toLowerCase().includes(q))
-      : lokasi;
-    const diutamakan = [...asas].sort(
-      (a, b) => Number(terpilih.has(b.id)) - Number(terpilih.has(a.id))
-    );
-    return diutamakan.slice(0, 40);
-  }, [carian, lokasi, dipilih]);
-  const terpilih = new Set(dipilih);
-
-  return (
-    <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 p-3 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <label className="block text-[10px] font-bold text-cyan-900">{label}</label>
-        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800 border border-cyan-200">
-          {dipilih.length} ruang
-        </span>
-      </div>
-      <p className="text-[10px] text-cyan-800">{keterangan}</p>
-      <input
-        type="text"
-        value={carian}
-        onChange={(e) => setCarian(e.target.value)}
-        placeholder="Cari kod ruang / nama / jabatan…"
-        className="w-full rounded-lg border border-cyan-200 px-2 py-1.5 text-[11px] focus:outline-none"
-      />
-      <div className="max-h-40 overflow-y-auto rounded-lg border border-cyan-200 bg-white divide-y divide-slate-100">
-        {dipapar.length === 0 && (
-          <p className="px-2 py-2 text-[10px] font-semibold text-rose-600">
-            Tiada ruang sepadan — daftar ruang di Direktori Lokasi dahulu.
-          </p>
-        )}
-        {dipapar.map((l) => (
-          <label
-            key={l.id}
-            className="flex cursor-pointer items-start gap-2 px-2 py-1.5 text-[11px] hover:bg-cyan-50"
-          >
-            <input
-              type="checkbox"
-              checked={terpilih.has(l.id)}
-              onChange={() =>
-                onTukar(
-                  terpilih.has(l.id) ? dipilih.filter((id) => id !== l.id) : [...dipilih, l.id]
-                )
-              }
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-            />
-            <span className="min-w-0">
-              <span className="block font-mono text-[10px] text-slate-500">{l.kodRuang}</span>
-              <span className="block truncate text-slate-800">{l.nama}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      {carian.trim() === '' && lokasi.length > dipapar.length && (
-        <p className="text-[10px] text-slate-500">
-          Memaparkan {dipapar.length} daripada {lokasi.length} ruang — taip untuk mencari.
-        </p>
-      )}
-    </div>
-  );
+/** Tamatkan lantikan; `ALREADY_ENDED` (409) dianggap berjaya supaya simpan boleh diulang. */
+const tamatkanLantikan = async (id: string) => {
+  try {
+    await dataApi.roleAssignments.end(id);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'ALREADY_ENDED') throw error;
+  }
 };
 
 /** Semua peranan aktif pegawai — tiada pemisahan jawatan/lantikan lagi. */
@@ -130,12 +32,6 @@ const lantikanPegawai = (user: UserSession) => user.roles ?? [];
 
 const adaLantikan = (user: UserSession, roleId: string) =>
   (user.roles ?? []).some((r) => r.roleId === roleId);
-
-const lantikanHampirLuput = (user: UserSession) =>
-  lantikanPegawai(user).some((r) => {
-    const hari = hariKeTamat(r.validTo);
-    return hari !== null && hari >= 0 && hari <= HARI_AMARAN_LUPUT;
-  });
 
 /**
  * Ruang yang diselia pegawai — diterbitkan daripada lantikan PENYELIA_LOKASI dan penjaga
@@ -173,69 +69,6 @@ interface DirektoriSectionProps {
   onRolesChanged?: () => void;
 }
 
-/** Konfigurasi warna lencana mengikut id peranan (lihat lib/systemRoles.ts). */
-const ROLE_CONFIG: Record<
-  string,
-  { bg: string; text: string; border: string; badge: string; iconBg: string }
-> = {
-  KETUA_JABATAN: {
-    bg: 'bg-purple-50',
-    text: 'text-purple-900',
-    border: 'border-purple-200',
-    badge: 'bg-purple-100 text-purple-900 border-purple-300',
-    iconBg: 'bg-purple-700 text-white',
-  },
-  KETUA_PROGRAM: {
-    bg: 'bg-blue-50',
-    text: 'text-blue-900',
-    border: 'border-blue-200',
-    badge: 'bg-blue-100 text-blue-900 border-blue-300',
-    iconBg: 'bg-blue-700 text-white',
-  },
-  PEGAWAI_ASET: {
-    bg: 'bg-indigo-50',
-    text: 'text-indigo-900',
-    border: 'border-indigo-200',
-    badge: 'bg-indigo-100 text-indigo-900 border-indigo-300',
-    iconBg: 'bg-indigo-700 text-white',
-  },
-  PENOLONG_PEGAWAI_ASET: {
-    bg: 'bg-amber-50',
-    text: 'text-amber-900',
-    border: 'border-amber-200',
-    badge: 'bg-amber-100 text-amber-900 border-amber-300',
-    iconBg: 'bg-amber-600 text-white',
-  },
-  PENYELIA_LOKASI: {
-    bg: 'bg-cyan-50',
-    text: 'text-cyan-900',
-    border: 'border-cyan-200',
-    badge: 'bg-cyan-100 text-cyan-900 border-cyan-300',
-    iconBg: 'bg-cyan-700 text-white',
-  },
-  PEMERIKSA: {
-    bg: 'bg-emerald-50',
-    text: 'text-emerald-900',
-    border: 'border-emerald-200',
-    badge: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-    iconBg: 'bg-emerald-700 text-white',
-  },
-  PENTADBIR_SISTEM: {
-    bg: 'bg-rose-50',
-    text: 'text-rose-900',
-    border: 'border-rose-200',
-    badge: 'bg-rose-100 text-rose-900 border-rose-300',
-    iconBg: 'bg-rose-700 text-white',
-  },
-};
-
-const DEFAULT_ROLE_CONFIG = {
-  bg: 'bg-slate-50',
-  text: 'text-slate-900',
-  border: 'border-slate-200',
-  badge: 'bg-slate-100 text-slate-800 border-slate-300',
-  iconBg: 'bg-slate-700 text-white',
-};
 export default function DirektoriSection({
   currentUser,
   users = [],
@@ -334,7 +167,7 @@ export default function DirektoriSection({
   }, [viewingUser]);
 
   // Form state for Add/Edit
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<PegawaiFormData>({
     name: '',
     email: '',
     dept: '',
@@ -442,30 +275,33 @@ export default function DirektoriSection({
       return false;
     };
 
-    for (const sedia of lantikanSedia) {
-      if (!perananTanda[sedia.roleId]) {
-        await dataApi.roleAssignments.end(sedia.id);
-      }
-    }
-
-    // Peranan ber-skop ruang diselaraskan per ruang: hanya ruang yang dinyah-tanda ditamatkan,
-    // supaya penyelia berbilang ruang (cth. 300+ ruang kolej kediaman) tidak terpadam.
-    const lokasiSedia = lantikanSedia.filter(
-      (item) => PERANAN_BOLEH_DITANDA.find((opsi) => opsi.id === item.roleId)?.scope === 'LOCATION'
-    );
-    const rancanganLokasi = rancangPerubahanLokasi(
-      lokasiSedia.map((item) => ({ id: item.id, roleId: item.roleId, scopeId: item.scopeId ?? null })),
+    const skopPeranan = (roleId: string) =>
+      PERANAN_BOLEH_DITANDA.find((opsi) => opsi.id === roleId)?.scope;
+    const rancangan = rancangPenamatanLantikan(
+      lantikanSedia.map((item) => ({
+        id: item.id,
+        roleId: item.roleId,
+        scopeId: item.scopeId ?? null,
+      })),
+      perananTanda,
       Object.fromEntries(
         perananLokasi.map((opsi) => [
           opsi.id,
           perananTanda[opsi.id] ? lokasiPeranan[opsi.id] ?? [] : [],
         ])
-      )
+      ),
+      {
+        skop: skopPeranan,
+        berubah: (item) => {
+          const sedia = lantikanSedia.find((a) => a.id === item.id);
+          return sedia ? berubah(sedia, item.roleId) : false;
+        },
+      }
     );
-    for (const lantikanId of rancanganLokasi.tamat) {
-      await dataApi.roleAssignments.end(lantikanId);
+    for (const lantikanId of rancangan.tamat) {
+      await tamatkanLantikan(lantikanId);
     }
-    for (const tambah of rancanganLokasi.tambah) {
+    for (const tambah of rancangan.tambah) {
       await dataApi.roleAssignments.create({
         officerId,
         role: tambah.roleId,
@@ -822,99 +658,21 @@ export default function DirektoriSection({
    * Skop ditetapkan automatik mengikut polisi; Pemeriksa perlu tarikh, PL perlu ruang.
    */
   const renderPerananTanda = () => (
-    <div className="space-y-3">
-      <p className="text-[11px] leading-relaxed text-slate-500">
-        Tanda peranan yang dipegang pegawai ini. Skop ditetapkan automatik:{' '}
-        <strong>KJ/KU, KP, PA, PPAJ/PPAU</strong> → jabatan pegawai; <strong>PL</strong> → ruang yang
-        dipilih; <strong>PP</strong> → global (rakan silang), dengan tarikh lantikan.
-      </p>
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {PERANAN_BOLEH_DITANDA.map((opsi) => {
-          const ditanda = Boolean(perananTanda[opsi.id]);
-          const sedia = lantikanSedia.find((item) => item.roleId === opsi.id);
-          return (
-            <label
-              key={opsi.id}
-              className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 transition ${
-                ditanda ? 'border-slate-900 bg-slate-50' : 'border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={ditanda}
-                onChange={() => togglePeranan(opsi.id)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-              />
-              <span className="min-w-0">
-                <span className="block text-[11px] font-bold text-slate-900">
-                  {opsi.ringkas} · {opsi.label}
-                </span>
-                <span className="block text-[10px] text-slate-500">{opsi.nota}</span>
-                {ditanda && sedia && (
-                  <span className="mt-0.5 block font-mono text-[9px] text-slate-500">
-                    {sedia.scopeType}
-                    {sedia.scopeId ? ` ${sedia.scopeId}` : ' (global)'} ·{' '}
-                    {sedia.validTo ? `tamat ${sedia.validTo}` : 'kekal'}
-                  </span>
-                )}
-              </span>
-            </label>
-          );
-        })}
-      </div>
-
-      {perananTanda.PEMERIKSA && (
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-[10px] font-bold text-emerald-900">
-              Tarikh Lantikan Pemeriksa *
-            </label>
-            <input
-              type="date"
-              value={ppMula}
-              onChange={(e) => {
-                setPpMula(e.target.value);
-                if (!ppTamat) setPpTamat(tamatLalaiPemeriksa(e.target.value));
-              }}
-              className="w-full rounded-lg border border-emerald-200 px-2 py-1.5 font-mono text-[11px] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-bold text-emerald-900">
-              Tarikh Tamat (lalai 24 bulan)
-            </label>
-            <input
-              type="date"
-              value={ppTamat}
-              onChange={(e) => setPpTamat(e.target.value)}
-              className="w-full rounded-lg border border-emerald-200 px-2 py-1.5 font-mono text-[11px] focus:outline-none"
-            />
-          </div>
-        </div>
-      )}
-
-      {PERANAN_BOLEH_DITANDA.filter(
-        (opsi) => opsi.scope === 'LOCATION' && perananTanda[opsi.id]
-      ).map((opsi) => (
-        <PemilihLokasiBerbilang
-          key={opsi.id}
-          label={`${opsi.ringkas} · Ruang Dipertanggungjawabkan *`}
-          keterangan={
-            opsi.id === 'PEMANTAU'
-              ? 'Nama dicetak sebagai PIC pada KEW.PA-7; akses baca-sahaja (tiada kemaskini aset).'
-              : 'Pegawai ini boleh mengurus ruang yang dipilih. Boleh pilih berbilang ruang.'
-          }
-          lokasi={lokasiUntukPeranan}
-          dipilih={lokasiPeranan[opsi.id] ?? []}
-          onTukar={(senarai) =>
-            setLokasiPeranan((prev) => ({ ...prev, [opsi.id]: senarai }))
-          }
-        />
-      ))}
-
-      {ralatPeranan && <p className="text-[11px] font-semibold text-rose-600">{ralatPeranan}</p>}
-    </div>
+    <PerananLantikanPanel
+      perananTanda={perananTanda}
+      lantikanSedia={lantikanSedia}
+      ppMula={ppMula}
+      ppTamat={ppTamat}
+      onPpMulaChange={setPpMula}
+      onPpTamatChange={setPpTamat}
+      lokasiUntukPeranan={lokasiUntukPeranan}
+      lokasiPeranan={lokasiPeranan}
+      onTukarLokasi={(roleId, senarai) =>
+        setLokasiPeranan((prev) => ({ ...prev, [roleId]: senarai }))
+      }
+      ralatPeranan={ralatPeranan}
+      onToggle={togglePeranan}
+    />
   );
 
   return (
@@ -1177,1053 +935,115 @@ export default function DirektoriSection({
             </div>
           </div>
 
-          {/* 4. CRUD Main Data Table - Flat clean square edges for desktop maximization with no corner clipping */}
-          <div className="bg-white rounded-none border border-slate-200 shadow-2xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs divide-y divide-slate-200">
-                <thead className="bg-slate-900 text-white font-mono text-[11px] uppercase tracking-wider">
-                  <tr>
-                    <th className="py-3.5 px-3 text-center w-12 text-slate-300 border-b border-slate-800">#</th>
-                    <th className="py-3.5 px-4 min-w-[210px] text-slate-100 border-b border-slate-800">Maklumat Pegawai & Emel</th>
-                    <th className="py-3.5 px-4 min-w-[210px] text-slate-100 border-b border-slate-800">Peranan</th>
-                    <th className="py-3.5 px-3 min-w-[120px] text-slate-100 border-b border-slate-800">Jabatan</th>
-                    <th className="py-3.5 px-4 min-w-[190px] text-slate-100 border-b border-slate-800">Skop Tugas / Bilik / Program</th>
-                    <th className="py-3.5 px-3 text-center min-w-[85px] text-slate-100 border-b border-slate-800">Status</th>
-                    <th className="py-3.5 px-4 text-center min-w-[150px] text-slate-100 border-b border-slate-800">Tindakan CRUD</th>
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400 space-y-2">
-                        <Users className="w-8 h-8 mx-auto text-slate-300" />
-                        <p className="font-semibold text-slate-600">Tiada rekod pegawai dijumpai</p>
-                        <p className="text-[11px] text-slate-400">Sila ubah kata kunci carian atau tetapan penapis anda.</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredUsers.map((user, idx) => {
-                      const isCurrentActive = currentUser?.email === user.email;
-                      const roleConfig = ROLE_CONFIG[roleIdOf(user.role) ?? ''] ?? {
-                        badge: 'bg-slate-100 text-slate-800 border-slate-200',
-                        text: 'text-slate-800',
-                        iconBg: 'bg-slate-800 text-white',
-                      };
-
-                      return (
-                        <tr 
-                          key={user.email} 
-                          className={`hover:bg-slate-50/80 transition ${
-                            isCurrentActive ? 'bg-amber-50/60 font-medium' : ''
-                          }`}
-                        >
-                          {/* 1. Index / Number */}
-                          <td className="py-3.5 px-3.5 text-center font-mono text-slate-400 text-[11px]">
-                            {idx + 1}
-                          </td>
-
-                          {/* 2. Officer Info & Email */}
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold font-mono text-xs shrink-0 shadow-2xs ${
-                                isCurrentActive 
-                                  ? 'bg-amber-400 text-slate-950 ring-2 ring-amber-500' 
-                                  : 'bg-slate-800 text-slate-100'
-                              }`}>
-                                {user.name.charAt(0).toUpperCase()}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <strong className="text-slate-900 font-bold text-xs truncate max-w-[200px]">
-                                    {user.name}
-                                  </strong>
-                                  {isCurrentActive && (
-                                    <span className="text-[9px] font-bold bg-amber-400 text-slate-950 px-1.5 py-0.2 rounded font-mono">
-                                      SEDANG AKTIF
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-[11px] text-slate-500 block font-mono truncate max-w-[200px]">
-                                  {user.email}
-                                </span>
-                                <span className="text-[11px] text-slate-600 block font-mono font-semibold">
-                                  {user.phone || '—'}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* 3. Official Role Badge */}
-                          <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border font-mono ${roleConfig.badge}`}>
-                              <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>{roleShort(user.role)}</span>
-                            </span>
-                            {(user.roles ?? []).filter((r) => r.roleId !== roleIdOf(user.role)).length > 0 && (
-                              <div className="mt-1 flex flex-wrap items-center gap-1">
-                                {(user.roles ?? [])
-                                  .filter((r) => r.roleId !== roleIdOf(user.role))
-                                  .map((r, index) => (
-                                    <span
-                                      key={`${r.roleId}-${r.scopeId ?? 'g'}-${index}`}
-                                      title={`${r.roleName} · ${r.scopeType}${
-                                        r.scopeId ? ` ${r.scopeId}` : ''
-                                      }${r.validTo ? ` · tamat ${r.validTo}` : ' · kekal'}`}
-                                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold ${
-                                        r.kategori === 'LANTIKAN'
-                                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                          : 'border-slate-200 bg-slate-50 text-slate-600'
-                                      }`}
-                                    >
-                                      + {roleShort(r.roleId)}
-                                      {(() => {
-                                        const hari = hariKeTamat(r.validTo);
-                                        return hari !== null && hari >= 0 && hari <= HARI_AMARAN_LUPUT
-                                          ? ` ⏳${hari}h`
-                                          : '';
-                                      })()}
-                                    </span>
-                                  ))}
-                              </div>
-                            )}
-                          </td>
-
-                          {/* 4. Jabatan / Unit */}
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[10px] font-bold">
-                              {user.dept}
-                            </span>
-                          </td>
-
-                          {/* 5. Assigned Scope / Rooms — diterbitkan daripada Direktori Lokasi */}
-                          <td className="py-3.5 px-4">
-                            {(user.lokasiDiselia ?? []).length > 0 ? (
-                              <div className="space-y-1">
-                                {(user.lokasiDiselia ?? []).slice(0, 2).map((lokasi) => (
-                                  <div
-                                    key={lokasi.id}
-                                    className="flex items-start gap-1.5 text-cyan-800 font-medium text-[11px]"
-                                    title={`${lokasi.kodRuang} · ${lokasi.nama}`}
-                                  >
-                                    <Building2 className="w-3.5 h-3.5 text-cyan-600 shrink-0 mt-0.5" />
-                                    <span className="min-w-0">
-                                      <span className="block truncate max-w-[170px]">{lokasi.nama}</span>
-                                      <span className="block font-mono text-[9px] text-cyan-600/80 truncate max-w-[170px]">
-                                        {lokasi.kodRuang}
-                                      </span>
-                                    </span>
-                                  </div>
-                                ))}
-                                {(user.lokasiDiselia ?? []).length > 2 && (
-                                  <span className="inline-block font-mono text-[9px] font-bold text-slate-500">
-                                    +{(user.lokasiDiselia ?? []).length - 2} ruang lagi
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400 italic text-[11px]">
-                                Pemeriksaan Silang &amp; Am
-                              </span>
-                            )}
-                          </td>
-
-                          {/* 6. Status */}
-                          <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${
-                              (user.status || 'Aktif') === 'Aktif'
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : (user.status === 'Cuti')
-                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200'
-                            }`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${
-                                (user.status || 'Aktif') === 'Aktif' ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}></span>
-                              <span>{user.status || 'Aktif'}</span>
-                            </span>
-                          </td>
-
-                          {/* 8. CRUD Actions Toolbar */}
-                          <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1">
-                              
-                              {/* View detail button */}
-                              <button
-                                onClick={() => setViewingUser(user)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
-                                title="Lihat Profil Lengkap"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
-
-                              {/* Edit button — pentadbir atau PPAJ/PPAU bagi jabatan sendiri */}
-                              {bolehKemaskiniPegawai(user.dept) && (
-                                <button
-                                  onClick={() => handleOpenEditModal(user)}
-                                  className="p-1.5 rounded-lg text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition"
-                                  title="Kemaskini Maklumat Pegawai"
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                              )}
-
-                              {/* Delete button */}
-                              {canManage && (
-                                <button
-                                  onClick={() => setDeletingUser(user)}
-                                  disabled={isCurrentActive}
-                                  className={`p-1.5 rounded-lg transition ${
-                                    isCurrentActive
-                                      ? 'text-slate-300 cursor-not-allowed'
-                                      : 'text-rose-500 hover:text-rose-700 hover:bg-rose-50'
-                                  }`}
-                                  title={isCurrentActive ? 'Tidak boleh memadam akaun aktif' : 'Padam Pegawai'}
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-
-                            </div>
-                          </td>
-
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Table Footer Summary Bar */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-              <span className="font-mono text-[11px]">
-                Direktori disegerak dengan pangkalan data Cloudflare D1 &bull; 1PP AM 2.4
-              </span>
-              <div className="flex items-center gap-3">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  <span>Aktif: {users.filter(u => (u.status || 'Aktif') === 'Aktif').length}</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                  <span>Cuti: {users.filter(u => u.status === 'Cuti').length}</span>
-                </span>
-                <span className="font-bold text-slate-800">
-                  Jumlah: {users.length} Pegawai
-                </span>
-              </div>
-            </div>
-          </div>
-
+          <DirektoriPegawaiTable
+            users={users}
+            filteredUsers={filteredUsers}
+            currentUser={currentUser ?? null}
+            canManage={canManage}
+            bolehKemaskiniPegawai={bolehKemaskiniPegawai}
+            onView={setViewingUser}
+            onEdit={handleOpenEditModal}
+            onDelete={setDeletingUser}
+          />
         </div>
       )}
 
-      {/* MODAL 1: CREATE OFFICER (Daftar Pegawai Baru) */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center font-bold text-sm">
-                  <Plus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">
-                    Daftar Pegawai & Jana Kredensial
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Kata laluan sementara dijana automatik oleh Worker — dipaparkan sekali sahaja
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setShowAddModal(false)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {formError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            {notaSedia && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                <span>{notaSedia}</span>
-              </div>
-            )}
-
-            {pegawaiDidaftar && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-start gap-2">
-                <UserCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-                <span>
-                  <strong>{pegawaiDidaftar}</strong> telah didaftarkan
-                  {PERANAN_BOLEH_DITANDA.some((opsi) => perananTanda[opsi.id])
-                    ? ' bersama peranan yang ditanda'
-                    : ''}. Data borang dikekalkan di
-                  bawah untuk rujukan — tekan <strong>Daftar Pegawai Lain</strong> untuk borang kosong.
-                </span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveNewUser} className="space-y-4">
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Nama Penuh & Gelaran Jawatan *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Contoh: Ts. Mohd Fadzli Bin Ramli (DH44)"
-                    className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Emel Rasmi POLIKU (pilihan)
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="kosongkan untuk jana automatik"
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1 font-mono">
-                      Jika kosong, nama pengguna dijana daripada nama penuh (cth: mohd.fadzli).
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Jabatan / Unit *
-                    </label>
-                    <select
-                      value={formData.dept}
-                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); }}
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono font-medium"
-                    >
-                      <option value="">— Pilih Jabatan —</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>{d.id} - {d.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      No. Tel Bimbit
-                    </label>
-                    <input
-                      type="tel"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="cth. 012-3456789"
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Status Pegawai
-                    </label>
-                    <select
-                      value={formData.status}
-                      onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900"
-                    >
-                      <option value="Aktif">Aktif</option>
-                      <option value="Cuti">Cuti</option>
-                      <option value="Tidak Aktif">Tidak Aktif</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {issued && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2.5">
-                  <div className="flex items-center gap-2 text-emerald-800">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <p className="text-xs font-bold">
-                      Kredensial dijana — serahkan kepada pegawai (tidak boleh dilihat semula)
-                    </p>
-                  </div>
-                  {issuedFor && (
-                    <p className="text-[11px] font-semibold text-emerald-900">{issuedFor}</p>
-                  )}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Nama Pengguna
-                        </p>
-                        <p className="font-mono text-xs font-bold text-slate-900">{issued.username}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(issued.username)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                        title="Salin nama pengguna"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Kata Laluan Sementara
-                        </p>
-                        <p className="font-mono text-xs font-bold text-slate-900">
-                          {issued.temporaryPassword}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(issued.temporaryPassword)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                        title="Salin kata laluan"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-[10px] leading-relaxed text-emerald-800">
-                    Pegawai <strong>wajib</strong> menukar kata laluan sementara ini semasa log masuk pertama (semua tindakan lain disekat sehingga ditukar).
-                  </p>
-                </div>
-              )}
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Peranan &amp; Lantikan (pilihan)
-                </p>
-                {renderPerananTanda()}
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                {pegawaiDidaftar || notaSedia ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAddModal(false);
-                        setIssued(null);
-                        setIssuedFor('');
-                        setPegawaiDidaftar('');
-                        setNotaSedia('');
-                        resetPerananTanda();
-                      }}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-                    >
-                      Selesai
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIssued(null);
-                        setIssuedFor('');
-                        setPegawaiDidaftar('');
-                        setNotaSedia('');
-                        setFormError('');
-                        resetPerananTanda();
-                        setFormData({
-                          name: '',
-                          email: '',
-                          dept: departments[0]?.id ?? '',
-                          role: '',
-                          grade: '',
-                          phone: '',
-                          ext: '',
-                          status: 'Aktif',
-                        });
-                      }}
-                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
-                    >
-                      <Plus className="w-4 h-4 text-amber-400" />
-                      <span>Daftar Pegawai Lain</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAddModal(false);
-                        setIssued(null);
-                        setIssuedFor('');
-                        setPegawaiDidaftar('');
-                        resetPerananTanda();
-                      }}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-                    >
-                      {issued ? 'Selesai' : 'Batal'}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isSaving}
-                      className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-                    >
-                      <Plus className="w-4 h-4 text-amber-400" />
-                      <span>{isSaving ? 'Menjana kredensial…' : 'Daftar & Jana Kredensial'}</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
+        <DaftarPegawaiDialog
+          formData={formData}
+          departments={departments}
+          formError={formError}
+          notaSedia={notaSedia}
+          pegawaiDidaftar={pegawaiDidaftar}
+          issued={issued}
+          issuedFor={issuedFor}
+          isSaving={isSaving}
+          rolePanel={renderPerananTanda()}
+          adaPerananDitanda={PERANAN_BOLEH_DITANDA.some((opsi) => perananTanda[opsi.id])}
+          onFormChange={(patch) => setFormData((semasa) => ({ ...semasa, ...patch }))}
+          onSubmit={handleSaveNewUser}
+          onCopy={copyToClipboard}
+          onTutup={() => {
+            setShowAddModal(false);
+            setIssued(null);
+            setIssuedFor('');
+            setPegawaiDidaftar('');
+            resetPerananTanda();
+          }}
+          onSelesaiSelepasDaftar={() => {
+            setShowAddModal(false);
+            setIssued(null);
+            setIssuedFor('');
+            setPegawaiDidaftar('');
+            setNotaSedia('');
+            resetPerananTanda();
+          }}
+          onDaftarLain={() => {
+            setIssued(null);
+            setIssuedFor('');
+            setPegawaiDidaftar('');
+            setNotaSedia('');
+            setFormError('');
+            resetPerananTanda();
+            setFormData({
+              name: '',
+              email: '',
+              dept: departments[0]?.id ?? '',
+              role: '',
+              grade: '',
+              phone: '',
+              ext: '',
+              status: 'Aktif',
+            });
+          }}
+        />
       )}
 
-      {/* MODAL 2: EDIT OFFICER (Kemaskini Pegawai) */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm">
-                  <Edit3 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">
-                    Kemaskini Maklumat Pegawai
-                  </h3>
-                  <p className="text-xs text-slate-500 font-mono">
-                    {editingUser.email}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setEditingUser(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {formError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveEditUser} className="space-y-4">
-              {/* Tab dalam dialog: Maklumat | Peranan */}
-              <div className="flex rounded-xl bg-slate-100 p-1 text-xs">
-                {([
-                  { id: 'maklumat', label: 'Maklumat' },
-                  { id: 'peranan', label: 'Peranan & Lantikan' },
-                ] as const).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setTabDialog(tab.id)}
-                    className={`flex-1 rounded-lg px-3 py-1.5 font-bold transition ${
-                      tabDialog === tab.id
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {tabDialog === 'peranan' && renderPerananTanda()}
-
-              <div className={`space-y-3 ${tabDialog === 'peranan' ? 'hidden' : ''}`}>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Nama Penuh & Gelaran Jawatan *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Emel Rasmi POLIKU (ID Kekal)
-                    </label>
-                    <input
-                      type="email"
-                      disabled
-                      value={formData.email}
-                      className="w-full p-2.5 text-xs bg-slate-100 border border-slate-200 rounded-xl text-slate-500 font-mono cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Jabatan / Unit *
-                    </label>
-                    <select
-                      value={formData.dept}
-                      onChange={(e) => { setFormData({ ...formData, dept: e.target.value }); }}
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono font-medium"
-                    >
-                      <option value="">— Pilih Jabatan —</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>{d.id} - {d.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      No. Tel Bimbit
-                    </label>
-                    <input
-                      type="tel"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="cth. 012-3456789"
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Status Pegawai
-                    </label>
-                    <select
-                      value={formData.status}
-                      onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-slate-900"
-                    >
-                      <option value="Aktif">Aktif</option>
-                      <option value="Cuti">Cuti</option>
-                      <option value="Tidak Aktif">Tidak Aktif</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingUser(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
-                >
-                  <Edit3 className="w-4 h-4" />
-                  <span>Simpan Perubahan</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <KemaskiniPegawaiDialog
+          pegawai={editingUser}
+          formData={formData}
+          departments={departments}
+          formError={formError}
+          tabDialog={tabDialog}
+          rolePanel={renderPerananTanda()}
+          onTabChange={setTabDialog}
+          onFormChange={(patch) => setFormData((semasa) => ({ ...semasa, ...patch }))}
+          onSubmit={handleSaveEditUser}
+          onTutup={() => setEditingUser(null)}
+        />
       )}
 
-      {/* MODAL 3: VIEW OFFICER DETAIL (Lihat Butiran Profil & PBAC) */}
       {viewingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider font-mono">
-                Kad Profil Pegawai
-              </span>
-              <button
-                onClick={() => setViewingUser(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex items-start gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-slate-900 text-amber-400 font-bold font-mono text-xl flex items-center justify-center shrink-0 shadow-md">
-                {viewingUser.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="space-y-1 min-w-0">
-                <h3 className="font-extrabold text-slate-900 text-base leading-snug">
-                  {viewingUser.name}
-                </h3>
-                <p className="text-xs text-slate-500 font-mono">
-                  {viewingUser.email}
-                </p>
-                <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[10px] font-bold">
-                    {viewingUser.dept}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-mono text-[10px] font-semibold border border-slate-200">
-                    {viewingUser.phone || 'Tiada no. tel'}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold ${
-                    (viewingUser.status || 'Aktif') === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {viewingUser.status || 'Aktif'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-3 text-xs">
-              {lantikanHampirLuput(viewingUser) && (
-                <div className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[10px] font-bold text-amber-800">
-                  Lantikan bakal tamat dalam tempoh {HARI_AMARAN_LUPUT} hari — perbaharui melalui tab
-                  Peranan &amp; Lantikan sebelum tarikh luput.
-                </div>
-              )}
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
-                <span className="text-slate-500">Peranan Utama:</span>
-                <span className="font-bold text-slate-900 font-mono">
-                  {viewingUser.role}
-                </span>
-              </div>
-
-              {(viewingUser.roles ?? []).length > 0 && (
-                <div className="pb-2 border-b border-slate-200/80 space-y-1.5">
-                  <span className="text-slate-500 block">Semua Peranan Aktif:</span>
-                  <div className="space-y-1">
-                    {(viewingUser.roles ?? []).map((r, index) => (
-                      <div
-                        key={`${r.roleId}-${r.scopeId ?? 'g'}-${index}`}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-2 py-1"
-                      >
-                        <span className="font-semibold text-slate-800">{r.roleName}</span>
-                        <span className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
-                          <span
-                            className={`rounded px-1 py-0.2 font-bold ${
-                              r.validTo
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {r.validTo ? 'BERTEMPOH' : 'KEKAL'}
-                          </span>
-                          <span className="text-slate-500">
-                            {r.scopeType === 'GLOBAL'
-                              ? 'GLOBAL'
-                              : `${r.scopeType} ${r.scopeId ?? ''}`}
-                          </span>
-                          <span className={r.validTo ? 'text-amber-700' : 'text-slate-400'}>
-                            {r.validTo ? `tamat ${r.validTo}` : 'kekal'}
-                          </span>
-                        </span>
-                        {canManage &&
-                          onSetPrimaryRole &&
-                          r.roleId !== roleIdOf(viewingUser.role) && (
-                            <button
-                              type="button"
-                              onClick={() => handleSetPrimary(viewingUser, r.roleId)}
-                              disabled={isSaving}
-                              className="shrink-0 rounded-md border border-slate-300 px-1.5 py-0.5 text-[9px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                              title="Jadikan jawatan utama"
-                            >
-                              Utama
-                            </button>
-                          )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {(viewingUser.lokasiDiselia ?? []).length > 0 && (
-                <div className="space-y-1.5 pb-2 border-b border-slate-200/80">
-                  <div className="flex items-center gap-1.5 text-cyan-800 font-medium">
-                    <Building2 className="w-3.5 h-3.5 text-cyan-600" />
-                    <span>Ruang Diselia ({viewingUser.lokasiDiselia?.length}):</span>
-                  </div>
-                  <ul className="space-y-1 pl-5 list-disc">
-                    {(viewingUser.lokasiDiselia ?? []).map((lokasi) => (
-                      <li key={lokasi.id} className="text-cyan-950 text-[11px]">
-                        <span className="font-bold">{lokasi.nama}</span>
-                        <span className="block font-mono text-[10px] text-cyan-700/80">
-                          {lokasi.kodRuang}
-                          {lokasi.bangunan ? ` · ${lokasi.bangunan}` : ''}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">No. Tel Bimbit:</span>
-                <span className="font-mono text-slate-800">{viewingUser.phone || '—'}</span>
-              </div>
-            </div>
-
-            {/* Capaian Berkesan (PBAC) */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Capaian Berkesan (PBAC)</span>
-                </div>
-                {akses?.skop && (
-                  <span className="text-[9px] font-mono font-bold rounded bg-slate-900 text-white px-1.5 py-0.5">
-                    {akses.skop.global
-                      ? 'SELURUH SISTEM'
-                      : `${akses.skop.jabatan.length} jabatan · ${akses.skop.lokasi.length} lokasi`}
-                  </span>
-                )}
-              </div>
-
-              {aksesLoading && (
-                <p className="text-[11px] text-slate-400">Membaca capaian daripada Worker…</p>
-              )}
-              {aksesError && (
-                <p className="text-[11px] font-semibold text-rose-600">{aksesError}</p>
-              )}
-
-              {akses && (
-                <>
-                  {akses.bakalLuput > 0 && (
-                    <p className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800">
-                      {akses.bakalLuput} lantikan bakal tamat dalam {HARI_AMARAN_LUPUT} hari —
-                      perbaharui melalui tab Peranan &amp; Lantikan.
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-1">
-                    {akses.skop.jabatan.map((jabatan) => (
-                      <span
-                        key={`skop-jab-${jabatan}`}
-                        className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold font-mono text-amber-800"
-                      >
-                        JABATAN {jabatan}
-                      </span>
-                    ))}
-                    {akses.skop.lokasi.map((lokasi) => (
-                      <span
-                        key={`skop-lok-${lokasi}`}
-                        className="rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[9px] font-bold font-mono text-cyan-800"
-                      >
-                        {lokasi}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="space-y-1.5">
-                    {Object.entries(
-                      akses.kebenaran.reduce<Record<string, AccessPermission[]>>((acc, item) => {
-                        acc[item.modul] = [...(acc[item.modul] ?? []), item];
-                        return acc;
-                      }, {})
-                    ).map(([modul, senarai]) => (
-                      <div key={modul} className="flex items-start gap-2">
-                        <span className="w-[74px] shrink-0 text-[9px] font-extrabold uppercase tracking-wider text-slate-400 pt-0.5">
-                          {modul}
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {senarai.map((item) => (
-                            <span
-                              key={item.kunci}
-                              title={
-                                item.melalui.length
-                                  ? `Diberi oleh: ${item.melalui.join(', ')}`
-                                  : 'Kebenaran asas semua pengguna log masuk'
-                              }
-                              className={`rounded-md border px-1.5 py-0.5 text-[9px] font-semibold ${
-                                item.melalui.length
-                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                  : 'border-slate-200 bg-slate-50 text-slate-500'
-                              }`}
-                            >
-                              {item.label}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="text-[9px] text-slate-400">
-                    Kebenaran hijau diberi oleh lantikan; kelabu ialah kebenaran asas semua
-                    pengguna log masuk.
-                  </p>
-                </>
-              )}
-            </div>
-
-            {/* PBAC Policy Notice */}
-            <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 text-xs text-indigo-900 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold">
-                <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                <span>Ketetapan PBAC & 1PP AM 2.4:</span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-indigo-800">
-                {(() => {
-                  const activeRoles = viewingUser.roles ?? [];
-                  const hasInspector = activeRoles.some((r) => r.roleId === 'PEMERIKSA');
-                  const supervisedRooms = activeRoles.filter(
-                    (r) => r.roleId === 'PENYELIA_LOKASI' && r.scopeType === 'LOCATION'
-                  ).length;
-                  const parts: string[] = [];
-
-                  if (hasInspector) {
-                    parts.push(
-                      'Dilantik Pegawai Pemeriksa — boleh menjalankan pemeriksaan fizikal 100% dan mengesahkan KEW.PA-11.'
-                    );
-                  }
-                  if (isRole(viewingUser.role, 'PENOLONG_PEGAWAI_ASET') || isRole(viewingUser.role, 'PEGAWAI_ASET')) {
-                    parts.push(
-                      'Pegawai aset jabatan — disekat daripada memeriksa aset jabatan sendiri (pemisahan tugas).'
-                    );
-                  }
-                  if (supervisedRooms > 0) {
-                    parts.push(
-                      `Penyelia ${supervisedRooms} ruang — disekat daripada memeriksa ruang tersebut.`
-                    );
-                  }
-                  if (isRole(viewingUser.role, 'KETUA_JABATAN') || isRole(viewingUser.role, 'KETUA_PROGRAM')) {
-                    parts.push('Berkuasa mengesahkan laporan dan kertas perakuan JKPAK.');
-                  }
-                  if (isRole(viewingUser.role, 'PENTADBIR_SISTEM')) {
-                    parts.push('Capaian penuh pentadbiran sistem dan kawalan dasar PBAC.');
-                  }
-                  if (!parts.length) {
-                    parts.push(
-                      'Tiada konflik kepentingan. Boleh dilantik sebagai pemeriksa melalui menu Peranan & Lantikan.'
-                    );
-                  }
-
-                  return parts.join(' ');
-                })()}
-              </p>
-            </div>
-
-            {issued && issuedFor.startsWith(viewingUser.name) && (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-2">
-                <p className="text-[11px] font-bold text-emerald-800">
-                  Kata laluan sementara baharu (tunjuk sekali sahaja)
-                </p>
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-1.5">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Nama Pengguna
-                    </p>
-                    <p className="font-mono text-xs font-bold text-slate-900">{issued.username}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(issued.username)}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                    title="Salin nama pengguna"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-emerald-200 px-3 py-1.5">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Kata Laluan Sementara
-                    </p>
-                    <p className="font-mono text-xs font-bold text-slate-900">
-                      {issued.temporaryPassword}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(issued.temporaryPassword)}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                    title="Salin kata laluan"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {formError && (
-              <p className="text-[11px] font-semibold text-rose-700">{formError}</p>
-            )}
-
-            <div className="pt-2 flex items-center justify-between gap-3">
-              {canManage && onResetCredentials && (
-                <button
-                  onClick={() => handleResetCredentials(viewingUser)}
-                  disabled={isSaving}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-xs disabled:opacity-60"
-                >
-                  <KeyRound className="w-4 h-4 text-amber-400" />
-                  <span>{isSaving ? 'Menjana…' : 'Jana Kata Laluan'}</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => {
-                  setViewingUser(null);
-                  setIssued(null);
-                  setIssuedFor('');
-                }}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition ml-auto"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+        <ButiranPegawaiDialog
+          pegawai={viewingUser}
+          akses={akses}
+          aksesLoading={aksesLoading}
+          aksesError={aksesError}
+          issued={issued}
+          issuedFor={issuedFor}
+          formError={formError}
+          isSaving={isSaving}
+          canManage={canManage}
+          bolehSetUtama={Boolean(onSetPrimaryRole)}
+          bolehResetKataLaluan={Boolean(canManage && onResetCredentials)}
+          onSetPrimary={handleSetPrimary}
+          onResetKataLaluan={handleResetCredentials}
+          onCopy={copyToClipboard}
+          onTutup={() => {
+            setViewingUser(null);
+            setIssued(null);
+            setIssuedFor('');
+          }}
+        />
       )}
 
-      {/* MODAL 4: DELETE CONFIRMATION */}
       {deletingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold mx-auto">
-              <Trash2 className="w-6 h-6" />
-            </div>
-
-            <div className="text-center space-y-2">
-              <h3 className="font-extrabold text-slate-900 text-base">
-                Padam Pegawai dari Direktori?
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Adakah anda pasti untuk memadam rekod bagi pegawai:
-              </p>
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-left font-mono text-xs">
-                <div className="font-bold text-slate-900">{deletingUser.name}</div>
-                <div className="text-slate-500">{deletingUser.email}</div>
-                <div className="text-rose-600 text-[11px] font-semibold mt-1">Peranan: {deletingUser.role}</div>
-              </div>
-            </div>
-
-            <div className="pt-2 flex items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingUser(null)}
-                className="w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Sahkan Padam</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <HapusPegawaiDialog
+          pegawai={deletingUser}
+          onBatal={() => setDeletingUser(null)}
+          onSahkan={handleConfirmDelete}
+        />
       )}
 
     </div>

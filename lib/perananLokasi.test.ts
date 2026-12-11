@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rancangPerubahanLokasi } from './perananLokasi';
+import { rancangPenamatanLantikan, rancangPerubahanLokasi } from './perananLokasi';
 
 describe('rancangPerubahanLokasi', () => {
   const sedia = [
@@ -51,5 +51,44 @@ describe('rancangPerubahanLokasi', () => {
     );
     expect(hasil.tamat).toEqual(['X']);
     expect(hasil.tambah).toEqual([{ roleId: 'PENYELIA_LOKASI', scopeId: 'LOK-1' }]);
+  });
+});
+
+describe('rancangPenamatanLantikan', () => {
+  const sedia = [
+    { id: 'J1', roleId: 'KETUA_JABATAN', scopeId: 'JAB-1' },
+    { id: 'L1', roleId: 'PENYELIA_LOKASI', scopeId: 'LOK-1' },
+    { id: 'L2', roleId: 'PENYELIA_LOKASI', scopeId: 'LOK-2' },
+    { id: 'P1', roleId: 'PEMERIKSA', scopeId: null },
+  ];
+  const skop = (roleId: string) =>
+    roleId === 'PENYELIA_LOKASI' ? 'LOCATION' : roleId === 'PEMERIKSA' ? 'GLOBAL' : 'DEPARTMENT';
+
+  it('tidak menyenaraikan lantikan ruang dua kali apabila peranan dinyah-tanda', () => {
+    const hasil = rancangPenamatanLantikan(
+      sedia,
+      { KETUA_JABATAN: true, PEMERIKSA: true },
+      {},
+      { skop, berubah: () => false }
+    );
+    expect(hasil.tamat).toEqual(['L1', 'L2']);
+  });
+
+  it('mengekalkan lantikan yang ditanda tanpa perubahan', () => {
+    const hasil = rancangPenamatanLantikan(sedia, { KETUA_JABATAN: true, PEMERIKSA: true }, { PENYELIA_LOKASI: ['LOK-1', 'LOK-2'] }, {
+      skop,
+      berubah: () => false,
+    });
+    expect(hasil.tamat).toEqual([]);
+  });
+
+  it('menamatkan lantikan jabatan yang berubah atau dinyah-tanda', () => {
+    const hasil = rancangPenamatanLantikan(
+      sedia,
+      { KETUA_JABATAN: true, PEMERIKSA: true, PENYELIA_LOKASI: true },
+      { PENYELIA_LOKASI: ['LOK-1', 'LOK-2'] },
+      { skop, berubah: (item) => item.id === 'J1' || item.id === 'P1' }
+    );
+    expect(hasil.tamat).toEqual(['J1', 'P1']);
   });
 });

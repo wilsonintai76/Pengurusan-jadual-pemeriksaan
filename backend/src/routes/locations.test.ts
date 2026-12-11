@@ -208,6 +208,72 @@ describe('PUT /api/locations/:id — penjaga berbilang', () => {
       { officer_id: 'PEG-2', jenis_penjaga: 'Pegawai Bertanggungjawab Utama' },
     ]);
   });
+
+  it('melantik pegawai yang memegang jawatan sebagai PMT (bukan PL)', async () => {
+    const { db, aplikasi, env } = sediakan();
+    db.prepare(
+      `INSERT INTO role_assignments (id, officer_id, role_id, scope_type, scope_id, valid_from, status)
+       VALUES ('RA-KJ-2', 'PEG-2', 'KETUA_JABATAN', 'DEPARTMENT', 'UP', date('now'), 'AKTIF')`
+    ).run();
+
+    const { status, body } = await hantarPenjaga(aplikasi, env, [
+      pegawai('PEG-2', 'EDDY BIN INDI', 'eddy@poliku.edu.my'),
+    ]);
+    expect(status, JSON.stringify(body)).toBe(200);
+
+    expect(
+      db
+        .prepare(
+          `SELECT role_id FROM role_assignments
+            WHERE scope_type = 'LOCATION' AND scope_id = 'LOK-19' AND officer_id = 'PEG-2'
+              AND status = 'AKTIF' ORDER BY role_id`
+        )
+        .all()
+    ).toEqual([{ role_id: 'PEMANTAU' }]);
+    expect(
+      db.prepare(`SELECT status FROM role_assignments WHERE id = 'RA-KJ-2'`).get()
+    ).toEqual({ status: 'AKTIF' });
+  });
+
+  it('POST — KEW.PA-7 baharu melantik pegawai sebagai Penyelia Lokasi secara automatik', async () => {
+    const { db, aplikasi, env } = sediakan();
+    const kod = '130101 / BGN / JKM1 / 01 / B09';
+
+    const respons = await aplikasi.request(
+      '/api/locations',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kodRuang: kod,
+          nama: 'Bengkel Ujian',
+          jabatan: 'UP',
+          bangunan: 'JKM1',
+          aras: 'Aras 1',
+          pegawaiBertanggungjawabList: [
+            pegawai('PEG-2', 'EDDY BIN INDI', 'eddy@poliku.edu.my'),
+          ],
+        }),
+      },
+      env
+    );
+    const body = (await respons.json()) as any;
+    expect(respons.status, JSON.stringify(body)).toBe(201);
+
+    const lokasi = db
+      .prepare('SELECT id FROM locations WHERE REPLACE(kod_ruang, \' \', \'\') = ?')
+      .get(kod.replace(/ /g, '')) as { id: string } | undefined;
+    expect(lokasi?.id).toBeTruthy();
+    expect(
+      db
+        .prepare(
+          `SELECT officer_id FROM role_assignments
+            WHERE scope_type = 'LOCATION' AND scope_id = ? AND role_id = 'PENYELIA_LOKASI'
+              AND status = 'AKTIF'`
+        )
+        .all(lokasi!.id)
+    ).toEqual([{ officer_id: 'PEG-2' }]);
+  });
 });
 
 async function selarasAset(

@@ -220,9 +220,10 @@ Di borang muat naik:
 
 | Keadaan | Tingkah laku |
 | --- | --- |
-| Nama ada dalam Direktori Pegawai | Dipadankan automatik (id, jawatan, emel, telefon) |
-| Nama tiada dalam direktori | Ditanda **`NEW:<nama>`** — dipaparkan sebagai *"akan didaftarkan sebagai pengguna"* |
-| Menyimpan borang | Pegawai `NEW:` **didaftarkan automatik** (`POST /api/officers`) dengan nama pengguna & kata laluan sementara, kemudian dijadikan Penyelia Lokasi ruang itu |
+| Nama ada dalam Direktori Pegawai | Dipadankan automatik (id, jawatan, emel, telefon); boleh terus disimpan tanpa lantik manual |
+| Nama tiada dalam direktori | Ditanda **`NEW:<nama>`** — dipaparkan sebagai *"akan didaftarkan & dilantik PL"* |
+| Menyimpan borang | Pegawai `NEW:` **didaftarkan automatik** (`POST /api/officers`) dengan nama pengguna & kata laluan sementara, kemudian dijadikan **Penyelia Lokasi (PL)** ruang itu |
+| Pegawai sedia ada yang memegang jawatan lain | Dilantik **Pemantau (PMT)** bagi ruang itu — akses baca-sahaja (PIC KEW.PA-7), bukan PL; pegawai yang sudah PL/PMT mengekalkan peranannya |
 | Selepas simpan | Kredensial dipaparkan **sekali sahaja** dalam panel pengesahan sebelum modal ditutup |
 
 Pendaftaran menggunakan jabatan yang dipilih dalam borang (`Jabatan Carta Organisasi`) dan jawatan
