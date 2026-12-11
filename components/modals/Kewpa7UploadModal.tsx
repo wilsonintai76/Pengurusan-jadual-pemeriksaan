@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Upload, Sparkles, CheckCircle2, AlertCircle, AlertTriangle, ShieldAlert, X, Plus, Trash2, Edit3, Database, Building, UserCheck, Layers, RefreshCw, Users, Download } from 'lucide-react';
-import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab, Kewpa7Isu, Kewpa7StatusSemakan } from '@/lib/types';
+import { UserSession, Kewpa7Record, Kewpa7AssetItem, LocationInfo, PegawaiBertanggungjawab, Kewpa7Isu, Kewpa7StatusSemakan, RingkasanPerubahanKewpa7 } from '@/lib/types';
 import { useDepartments, useOfficers } from '@/lib/useReferenceData';
 import { deriveKategoriRuang, jenisKodLokasi, parseKodLokasi } from '@/lib/kodLokasi';
 import { bolehJadiPenjagaRuang, perananPenjagaRuang } from '@/lib/systemRoles';
@@ -24,7 +24,10 @@ interface Kewpa7UploadModalProps {
    * Menyimpan KEW.PA-7 ke D1. **Mesti** menolak (reject) apabila penulisan gagal supaya
    * modal kekal terbuka dan data borang boleh dicuba semula.
    */
-  onSaveKewpa7Record: (record: Kewpa7Record, createdLocation?: LocationInfo) => Promise<void>;
+  onSaveKewpa7Record: (
+    record: Kewpa7Record,
+    createdLocation?: LocationInfo
+  ) => Promise<RingkasanPerubahanKewpa7>;
   initialRecord?: Kewpa7Record | null;
 }
 
@@ -95,6 +98,8 @@ export default function Kewpa7UploadModal({
   const [queueIndex, setQueueIndex] = useState(0);
   /** Status pendaftaran setiap lokasi dalam PDF berbilang lokasi — supaya kegagalan kelihatan. */
   const [statusGiliran, setStatusGiliran] = useState<Record<number, StatusGiliran>>({});  const [ralatGiliran, setRalatGiliran] = useState<Record<number, string>>({});
+  /** Ringkasan perubahan (aset + penyelia) bagi setiap lokasi yang sudah disimpan. */
+  const [ringkasanGiliran, setRingkasanGiliran] = useState<Record<number, RingkasanPerubahanKewpa7>>({});
   /**
    * Pegawai yang didaftarkan dalam modal ini (cth. lokasi pertama daripada PDF berbilang lokasi).
    * `useOfficers()` dimuat sekali semasa buka, jadi tanpa memori ini nama yang sama akan
@@ -700,9 +705,10 @@ export default function Kewpa7UploadModal({
         tarikhKemaskiniKewpa7: new Date().toLocaleDateString('en-GB'),
       };
 
-      await onSaveKewpa7Record(newRecord, newLocation);
+      const ringkasan = await onSaveKewpa7Record(newRecord, newLocation);
       const statusBaru: Record<number, StatusGiliran> = { ...statusGiliran, [queueIndex]: 'berjaya' };
       setStatusGiliran(statusBaru);
+      setRingkasanGiliran((semasa) => ({ ...semasa, [queueIndex]: ringkasan }));
       setRalatGiliran((semasa) => {
         if (!(queueIndex in semasa)) return semasa;
         const salinan = { ...semasa };
@@ -973,6 +979,11 @@ export default function Kewpa7UploadModal({
                               )}
                               {ralat && (
                                 <span className="mt-0.5 block text-[10px] text-rose-700">Sebab: {ralat}</span>
+                              )}
+                              {status === 'berjaya' && ringkasanGiliran[index] && (
+                                <span className="mt-0.5 block text-[10px] text-slate-500">
+                                  {ringkasanGiliran[index].mesej}
+                                </span>
                               )}
                             </span>
                             {status === 'berjaya' ? (

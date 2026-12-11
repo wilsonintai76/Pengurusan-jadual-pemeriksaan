@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+﻿import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
@@ -165,5 +165,124 @@ describe('PUT /api/locations/:id — penjaga berbilang', () => {
         .prepare(`SELECT COUNT(*) AS n FROM role_assignments WHERE scope_id = 'LOK-19' AND status = 'AKTIF'`)
         .get()
     ).toMatchObject({ n: 0 });
+  });
+
+  it('mengekalkan id penjaga yang tidak berubah (diff, bukan padam-tulis-semula)', async () => {
+    const { db, aplikasi, env } = sediakan();
+    const senarai = [
+      pegawai('PEG-1', 'DYG SHARFINAZ BINTI ABG HASSAN', 'sharfinaz@poliku.edu.my'),
+      pegawai('PEG-2', 'EDDY BIN INDI', 'eddy@poliku.edu.my'),
+    ];
+    await hantarPenjaga(aplikasi, env, senarai);
+    const sebelum = db
+      .prepare('SELECT id, officer_id, jenis_penjaga FROM location_custodians WHERE location_id = ? ORDER BY officer_id')
+      .all('LOK-19');
+
+    const { body } = await hantarPenjaga(aplikasi, env, senarai);
+    expect(body.changes).toMatchObject({ ditambah: 0, dikemasKini: 0, dipadam: 0, sama: 2 });
+    expect(
+      db
+        .prepare('SELECT id, officer_id, jenis_penjaga FROM location_custodians WHERE location_id = ? ORDER BY officer_id')
+        .all('LOK-19')
+    ).toEqual(sebelum);
+  });
+
+  it('mengemas kini jenis penjaga apabila kedudukan bertukar', async () => {
+    const { db, aplikasi, env } = sediakan();
+    const pegawai1 = pegawai('PEG-1', 'DYG SHARFINAZ BINTI ABG HASSAN', 'sharfinaz@poliku.edu.my');
+    const pegawai2 = pegawai('PEG-2', 'EDDY BIN INDI', 'eddy@poliku.edu.my');
+
+    await hantarPenjaga(aplikasi, env, [pegawai1, pegawai2]);
+    const { body } = await hantarPenjaga(aplikasi, env, [pegawai2, pegawai1]);
+
+    expect(body.changes).toMatchObject({ ditambah: 0, dipadam: 0 });
+    expect(
+      db
+        .prepare(
+          `SELECT officer_id, jenis_penjaga FROM location_custodians
+            WHERE location_id = ? ORDER BY officer_id`
+        )
+        .all('LOK-19')
+    ).toEqual([
+      { officer_id: 'PEG-1', jenis_penjaga: 'Pembantu' },
+      { officer_id: 'PEG-2', jenis_penjaga: 'Pegawai Bertanggungjawab Utama' },
+    ]);
+  });
+});
+
+async function selarasAset(
+  aplikasi: ReturnType<typeof sediakan>['aplikasi'],
+  env: Bindings,
+  assets: Array<Record<string, unknown>>
+) {
+  const respons = await aplikasi.request(
+    '/api/locations/LOK-19/assets',
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ assets }),
+    },
+    env
+  );
+  return { status: respons.status, body: (await respons.json()) as any };
+}
+
+const aset = (noSiri: string, keterangan = 'Kerusi', statusFizikal = 'Baik') => ({
+  noSiriPendaftaran: noSiri,
+  keteranganAset: keterangan,
+  statusFizikal,
+  kategori: '',
+});
+
+describe('PUT /api/locations/:id/assets — selaras diff', () => {
+  it('menambah aset baharu dan memadam yang tiada dalam KEW.PA-7', async () => {
+    const { db, aplikasi, env } = sediakan();
+
+    const pertama = await selarasAset(aplikasi, env, [aset('SIRI-1'), aset('SIRI-2')]);
+    expect(pertama.status, JSON.stringify(pertama.body)).toBe(200);
+    expect(pertama.body.data).toMatchObject({ count: 2, ditambah: 2, dipadam: 0 });
+
+    const kedua = await selarasAset(aplikasi, env, [aset('SIRI-1'), aset('SIRI-3')]);
+    expect(kedua.status, JSON.stringify(kedua.body)).toBe(200);
+    expect(kedua.body.data).toMatchObject({ count: 2, ditambah: 1, dikemasKini: 0, sama: 1, dipadam: 1 });
+    expect(
+      db
+        .prepare('SELECT no_siri_pendaftaran FROM assets WHERE location_id = ? ORDER BY no_siri_pendaftaran')
+        .all('LOK-19')
+    ).toEqual([{ no_siri_pendaftaran: 'SIRI-1' }, { no_siri_pendaftaran: 'SIRI-3' }]);
+  });
+
+  it('melangkau aset yang sama tanpa menulis semula baris', async () => {
+    const { db, aplikasi, env } = sediakan();
+    await selarasAset(aplikasi, env, [aset('SIRI-1')]);
+    const sedia = db
+      .prepare('SELECT id, status_fizikal FROM assets WHERE location_id = ?')
+      .get('LOK-19') as { id: string; status_fizikal: string };
+
+    const hasil = await selarasAset(aplikasi, env, [aset('SIRI-1')]);
+    expect(hasil.body.data).toMatchObject({ ditambah: 0, dikemasKini: 0, sama: 1, dipadam: 0 });
+    expect(
+      db.prepare('SELECT id, status_fizikal FROM assets WHERE location_id = ?').get('LOK-19')
+    ).toEqual(sedia);
+  });
+
+  it('mengemas kini aset yang berubah tanpa menukar id', async () => {
+    const { db, aplikasi, env } = sediakan();
+    await selarasAset(aplikasi, env, [aset('SIRI-1', 'Kerusi Lama')]);
+    const sebelum = db.prepare('SELECT id FROM assets WHERE location_id = ?').get('LOK-19') as {
+      id: string;
+    };
+
+    const hasil = await selarasAset(aplikasi, env, [aset('SIRI-1', 'Kerusi Baharu', 'Rosak')]);
+    expect(hasil.body.data).toMatchObject({ ditambah: 0, dikemasKini: 1, sama: 0, dipadam: 0 });
+    expect(
+      db.prepare('SELECT id, keterangan, status_fizikal FROM assets WHERE location_id = ?').get('LOK-19')
+    ).toEqual({ id: sebelum.id, keterangan: 'Kerusi Baharu', status_fizikal: 'Rosak' });
+  });
+
+  it('menganggap no. siri tidak sensitif huruf besar dan mengabaikan pendua', async () => {
+    const { aplikasi, env } = sediakan();
+    const hasil = await selarasAset(aplikasi, env, [aset('siri-1'), aset('SIRI-1')]);
+    expect(hasil.body.data).toMatchObject({ count: 1, ditambah: 1 });
   });
 });

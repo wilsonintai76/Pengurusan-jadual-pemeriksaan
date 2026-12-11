@@ -349,14 +349,38 @@ PPAJ/PPAU mengemas kini ruang dengan memuat naik KEW.PA-7 baharu. `POST /api/loc
 | Keadaan | Tingkah laku |
 | --- | --- |
 | Kod belum wujud | Cipta ruang baharu |
-| Kod sudah wujud | **Kemaskini** ruang itu — `id` dikekalkan, nama/bangunan/aras/jabatan **ditimpa** |
-| Senarai aset | **Diganti sepenuhnya** (`PUT /api/locations/:id/assets`, padam + tulis semula) |
+| Kod sudah wujud | **Kemaskini** ruang itu — `id` dikekalkan, nama/bangunan/aras/jabatan **ditimpa**. Status pemeriksaan & `tarikh_terakhir_diperiksa` **tidak** disentuh |
+| Senarai aset | **Selaras diff** (`PUT /api/locations/:id/assets`): no. siri sama + medan sama → **dilangkau**; medan berubah → **dikemas kini** (id aset dikekalkan); tiada dalam D1 → **ditambah**; tiada dalam KEW.PA-7 → **dipadam** |
 | Penyelia | Diselaraskan jika KEW.PA-7 mengandungi senarai pegawai; yang tiada dalam PDF baharu **ditamatkan** (`[Diganti]`). Jika tiada pegawai dikesan, penyelia sedia ada **dikekalkan** |
 | Dokumen KEW.PA-7 | Setiap muat naik disimpan sebagai versi; `PUT /api/kewpa7/documents/link` memautkannya kepada lokasi |
 
 KEW.PA-7 ialah **sumber benar** bagi data ruang, penyelia dan senarai aset. Bila pengguna menyunting ruang
 tanpa memuat naik KEW.PA-7 baharu, senarai aset sedia ada **tidak** disentuh; sebaik KEW.PA-7 baharu
-dimuat naik, senarai aset lama diganti sepenuhnya (termasuk menjadi kosong jika borang baharu tiada aset).
+dimuat naik, senarai aset diselaraskan dengan PDF tersebut (aset yang tiada dalam PDF dipadam).
+
+Respons simpanan memulangkan kiraan `{ ditambah, dikemasKini, sama, dipadam }` dan dipaparkan dalam toast
+(*"12 aset (3 baharu, 2 dikemas kini, 7 tidak berubah, 0 dipadam)"*). Baris aset yang tidak berubah
+**tidak ditulis semula**, jadi `assets.id` (dirujuk oleh `inspection_reports.asset_id`) kekal.
+
+#### Ringkasan perubahan data
+
+Sistem mengemas kini data mengikut perbezaan (bukan menyimpan semula semua). Selepas setiap simpanan,
+respons membandingkan data baharu dengan D1 dan memulangkan ringkasan:
+
+| Sumber | Dikira sebagai perubahan |
+| --- | --- |
+| Aset | `ditambah + dikemasKini + dipadam > 0` |
+| Penyelia (`location_custodians` + lantikan `PENYELIA_LOKASI`) | `ditambah + dikemasKini + dipadam > 0` |
+
+- Ada perubahan → toast **"… data dikemas kini — 12 aset (3 baharu, 2 dikemas kini, 7 sama, 0 dipadam);
+  penyelia: 1 baharu, …"**, dan nota yang sama pada baris lokasi dalam panel status PDF berbilang lokasi.
+- Tiada perubahan (`sama` sahaja) → **"tiada perubahan data …"**.
+- Penjaga diselaraskan secara **diff**: pegawai sama tidak ditulis semula (`location_custodians.id` kekal),
+  pertukaran Utama/Pembantu dikemas kini, pegawai baharu ditambah, pegawai yang tiada ditamatkan
+  lantikannya (sejarah kekal).
+
+API menyertakan `changes: { ditambah, dikemasKini, dipadam, sama }` pada respons `POST/PUT /api/locations`
+untuk klien lain (cth. skrip) membuat semakan yang sama.
 
 Borang memaparkan banner **"Ruang ini sudah wujud … data aset & penyelia akan ditimpa"** apabila kod
 sepadan (respons `extract` memulangkan `matchedLocation`), dan butang simpan bertukar kepada

@@ -140,35 +140,83 @@ function idLantikanUnik(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
 }
 
+export interface PerubahanPenjaga {
+  ditambah: number;
+  dikemasKini: number;
+  dipadam: number;
+  sama: number;
+}
+
+/**
+ * Selaraskan penjaga ruang dengan senarai yang dihantar (diff, bukan padam-tulis-semula):
+ * - pegawai sama + jenis sama → **dilangkau** (id `location_custodians` dikekalkan)
+ * - pegawai sama tetapi kedudukan berubah (Utama/Pembantu) → **dikemas kini**
+ * - pegawai baharu → **ditambah**
+ * - pegawai tiada lagi dalam senarai → **dipadam** (lantikan `PENYELIA_LOKASI` ditamatkan, sejarah kekal)
+ */
 async function syncCustodians(
   db: DB,
   locationId: string,
   departmentId: string,
   inputs: OfficerInput[]
-): Promise<void> {
-  await db.prepare('DELETE FROM location_custodians WHERE location_id = ?').bind(locationId).run();
-
-  const officerIds: string[] = [];
-  let index = 0;
+): Promise<PerubahanPenjaga> {
+  const diingini: Array<{ officerId: string; jenis: string }> = [];
   for (const input of inputs) {
     const officerId = await ensureOfficerId(db, input, departmentId);
     if (!officerId) continue;
+    if (diingini.some((item) => item.officerId === officerId)) continue;
 
-    index += 1;
+    diingini.push({
+      officerId,
+      jenis:
+        diingini.length === 0 ? 'Pegawai Bertanggungjawab Utama' : 'Pembantu',
+    });
+  }
+
+  const { results: sediaAda } = await db
+    .prepare(
+      'SELECT id, officer_id, jenis_penjaga FROM location_custodians WHERE location_id = ?'
+    )
+    .bind(locationId)
+    .all<{ id: string; officer_id: string; jenis_penjaga: string | null }>();
+
+  const mengikutPegawai = new Map(
+    (sediaAda ?? []).map((row) => [row.officer_id, row] as const)
+  );
+  const perubahan: PerubahanPenjaga = { ditambah: 0, dikemasKini: 0, dipadam: 0, sama: 0 };
+  const officerIds: string[] = diingini.map((item) => item.officerId);
+
+  for (const row of sediaAda ?? []) {
+    if (officerIds.includes(row.officer_id)) continue;
+    await db.prepare('DELETE FROM location_custodians WHERE id = ?').bind(row.id).run();
+    perubahan.dipadam += 1;
+  }
+
+  for (const item of diingini) {
+    const sedia = mengikutPegawai.get(item.officerId);
+
+    if (!sedia) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO location_custodians (id, location_id, officer_id, jenis_penjaga)
+           VALUES (?, ?, ?, ?)`
+        )
+        .bind(`LC-${locationId}-${idLantikanUnik()}`, locationId, item.officerId, item.jenis)
+        .run();
+      perubahan.ditambah += 1;
+      continue;
+    }
+
+    if ((sedia.jenis_penjaga ?? '') === item.jenis) {
+      perubahan.sama += 1;
+      continue;
+    }
+
     await db
-      .prepare(
-        `INSERT OR IGNORE INTO location_custodians (id, location_id, officer_id, jenis_penjaga)
-         VALUES (?, ?, ?, ?)`
-      )
-      .bind(
-        `LC-${locationId}-${index}`,
-        locationId,
-        officerId,
-        index === 1 ? 'Pegawai Bertanggungjawab Utama' : 'Pembantu'
-      )
+      .prepare('UPDATE location_custodians SET jenis_penjaga = ? WHERE id = ?')
+      .bind(item.jenis, sedia.id)
       .run();
-
-    if (!officerIds.includes(officerId)) officerIds.push(officerId);
+    perubahan.dikemasKini += 1;
   }
 
   // Lantikan PENYELIA_LOKASI bagi ruang ini diselaraskan dengan senarai penjaga:
@@ -208,6 +256,8 @@ async function syncCustodians(
       .bind(`RA-LOC-${locationId}-${idLantikanUnik()}`, officerId, locationId)
       .run();
   }
+
+  return perubahan;
 }
 
 export const locationsRoute = new Hono<AppEnv>()
@@ -440,8 +490,9 @@ export const locationsRoute = new Hono<AppEnv>()
           .run();
       }
 
+      let perubahanPenjaga: PerubahanPenjaga | null = null;
       if (hasCustodianInput) {
-        await syncCustodians(c.env.DB, id, departmentId, inputs);
+        perubahanPenjaga = await syncCustodians(c.env.DB, id, departmentId, inputs);
       }
 
       const row = await c.env.DB.prepare('SELECT * FROM v_locations_full WHERE id = ?')
@@ -453,14 +504,21 @@ export const locationsRoute = new Hono<AppEnv>()
         .bind(id)
         .all<CustodianRow>();
 
+      const ringkasanPenjaga =
+        perubahanPenjaga && perubahanPenjaga.ditambah + perubahanPenjaga.dikemasKini + perubahanPenjaga.dipadam > 0
+          ? ` Penjaga: ${perubahanPenjaga.ditambah} baharu, ${perubahanPenjaga.dikemasKini} berubah, ${perubahanPenjaga.dipadam} dipadam.`
+          : '';
+
       return c.json(
         {
           success: true,
           replaced: Boolean(existing),
-          message: existing
-            ? 'Ruang sedia ada dikemaskini (data lama ditimpa).'
-            : 'Lokasi berjaya didaftarkan ke Cloudflare D1',
+          message:
+            (existing
+              ? 'Ruang sedia ada dikemaskini (data lama ditimpa).'
+              : 'Lokasi berjaya didaftarkan ke Cloudflare D1') + ringkasanPenjaga,
           data: row ? mapLocation(row, (custodianRows ?? []).map(mapOfficer)) : { id },
+          changes: perubahanPenjaga ?? undefined,
         },
         201
       );
@@ -619,8 +677,9 @@ export const locationsRoute = new Hono<AppEnv>()
           .run();
       }
 
+      let perubahanPenjagaPut: PerubahanPenjaga | null = null;
       if (body.pegawaiBertanggungjawabList !== undefined || body.penjaga !== undefined) {
-        await syncCustodians(c.env.DB, id, departmentId, custodianInputs(body));
+        perubahanPenjagaPut = await syncCustodians(c.env.DB, id, departmentId, custodianInputs(body));
       }
 
       const row = await c.env.DB.prepare('SELECT * FROM v_locations_full WHERE id = ?')
@@ -636,6 +695,7 @@ export const locationsRoute = new Hono<AppEnv>()
         success: true,
         message: 'Maklumat lokasi berjaya dikemaskini di Cloudflare D1',
         data: row ? mapLocation(row, (custodianRows ?? []).map(mapOfficer)) : undefined,
+        changes: perubahanPenjagaPut ?? undefined,
       });
     } catch (e: any) {
       // Lihat catatan pada POST: hanya kekangan `kod_ruang` bermaksud pendua ruang.
@@ -666,36 +726,118 @@ export const locationsRoute = new Hono<AppEnv>()
         return c.json({ success: false, message: 'Lokasi tidak dijumpai' }, 404);
       }
 
-      await c.env.DB.prepare('DELETE FROM assets WHERE location_id = ?').bind(id).run();
+      // Senarai diingini (KEW.PA-7), dideduplikasi mengikut no. siri.
+      const diingini = new Map<
+        string,
+        {
+          noSiri: string;
+          keterangan: string;
+          kategoriId: string;
+          tarikhPenempatan: string | null;
+          statusFizikal: string;
+        }
+      >();
 
-      let saved = 0;
       for (const item of items) {
         const noSiri = String(item.noSiriPendaftaran ?? '').trim();
         if (!noSiri) continue;
+        const kunci = noSiri.toUpperCase();
+        if (diingini.has(kunci)) continue;
 
-        saved += 1;
-        const kategoriId = await resolveAssetCategoryId(c.env.DB, String(item.kategori ?? ''));
+        diingini.set(kunci, {
+          noSiri,
+          keterangan: String(item.keteranganAset ?? 'Aset alih'),
+          kategoriId: await resolveAssetCategoryId(c.env.DB, String(item.kategori ?? '')),
+          tarikhPenempatan: item.tarikhPenempatan ? String(item.tarikhPenempatan) : null,
+          statusFizikal: String(item.statusFizikal ?? 'Baik'),
+        });
+      }
+
+      const { results: sediaAda } = await c.env.DB.prepare(
+        `SELECT id, no_siri_pendaftaran, keterangan, kategori_id, tarikh_penempatan, status_fizikal
+           FROM assets WHERE location_id = ?`
+      )
+        .bind(id)
+        .all<{
+          id: string;
+          no_siri_pendaftaran: string;
+          keterangan: string;
+          kategori_id: string;
+          tarikh_penempatan: string | null;
+          status_fizikal: string;
+        }>();
+
+      // Diff: aset sama dilangkau, yang berubah dikemas kini, yang tiada dipadam.
+      let ditambah = 0;
+      let dikemasKini = 0;
+      let sama = 0;
+      let dipadam = 0;
+
+      for (const row of sediaAda ?? []) {
+        const kunci = String(row.no_siri_pendaftaran ?? '').trim().toUpperCase();
+        const sasaran = diingini.get(kunci);
+
+        if (!sasaran) {
+          await c.env.DB.prepare('DELETE FROM assets WHERE id = ?').bind(row.id).run();
+          dipadam += 1;
+          continue;
+        }
+
+        diingini.delete(kunci);
+
+        const berubah =
+          row.keterangan !== sasaran.keterangan ||
+          row.kategori_id !== sasaran.kategoriId ||
+          (row.tarikh_penempatan ?? null) !== sasaran.tarikhPenempatan ||
+          row.status_fizikal !== sasaran.statusFizikal;
+
+        if (!berubah) {
+          sama += 1;
+          continue;
+        }
+
         await c.env.DB.prepare(
-          `INSERT OR REPLACE INTO assets
+          `UPDATE assets
+              SET keterangan = ?, kategori_id = ?, tarikh_penempatan = ?, status_fizikal = ?
+            WHERE id = ?`
+        )
+          .bind(
+            sasaran.keterangan,
+            sasaran.kategoriId,
+            sasaran.tarikhPenempatan,
+            sasaran.statusFizikal,
+            row.id
+          )
+          .run();
+        dikemasKini += 1;
+      }
+
+      for (const sasaran of diingini.values()) {
+        ditambah += 1;
+        await c.env.DB.prepare(
+          `INSERT INTO assets
              (id, no_siri_pendaftaran, keterangan, kategori_id, location_id, tarikh_penempatan, status_fizikal)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         )
           .bind(
-            `AST-${id}-${saved}`,
-            noSiri,
-            String(item.keteranganAset ?? 'Aset alih'),
-            kategoriId,
+            `AST-${id}-${idLantikanUnik()}`,
+            sasaran.noSiri,
+            sasaran.keterangan,
+            sasaran.kategoriId,
             id,
-            item.tarikhPenempatan ? String(item.tarikhPenempatan) : null,
-            String(item.statusFizikal ?? 'Baik')
+            sasaran.tarikhPenempatan,
+            sasaran.statusFizikal
           )
           .run();
       }
 
+      const jumlah = sama + dikemasKini + ditambah;
       return c.json({
         success: true,
-        message: `${saved} aset KEW.PA-7 disimpan bagi lokasi ${id}`,
-        data: { count: saved },
+        message:
+          `${jumlah} aset KEW.PA-7 diselaraskan bagi lokasi ${id} ` +
+          `(${ditambah} baharu, ${dikemasKini} dikemas kini, ${sama} tidak berubah, ${dipadam} dipadam)`,
+        data: { count: jumlah, ditambah, dikemasKini, sama, dipadam },
       });
     } catch (e: any) {
       return c.json({ success: false, message: 'Gagal menyimpan aset: ' + e.message }, 500);

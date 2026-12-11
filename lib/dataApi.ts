@@ -1,8 +1,9 @@
-import { API_BASE_URL } from './apiConfig';
+﻿import { API_BASE_URL } from './apiConfig';
 import { UNAUTHORIZED_EVENT, authHeaders } from './authClient';
 import { BELUM_DILANTIK, normalizeRole } from './systemRoles';
 import type {
   AssetHealth,
+  PerubahanPenjaga,
   BuildingInfo,
   CycleAssignment,
   CycleDetail,
@@ -120,7 +121,7 @@ export class ApiError extends Error {
 async function apiFetchEnvelope<T>(
   path: string,
   init?: RequestInit
-): Promise<{ data: T; credentials?: IssuedCredentials; existing?: boolean }> {
+): Promise<{ data: T; credentials?: IssuedCredentials; existing?: boolean; changes?: PerubahanPenjaga }> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
@@ -145,7 +146,12 @@ async function apiFetchEnvelope<T>(
     );
   }
 
-  return { data: payload?.data as T, credentials: payload?.credentials, existing: payload?.existing };
+  return {
+    data: payload?.data as T,
+    credentials: payload?.credentials,
+    existing: payload?.existing,
+    changes: payload?.changes,
+  };
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -437,6 +443,19 @@ export const dataApi = {
         method: 'POST',
         body: JSON.stringify(location),
       }),
+    /**
+     * Sama seperti `create`, tetapi turut memulangkan kiraan perubahan penjaga
+     * (`changes`) — digunakan untuk menentukan sama ada KEW.PA-7 perlu dicetak semula.
+     */
+    createWithChanges: async (
+      location: LocationInfo
+    ): Promise<{ location: LocationInfo; penjaga: PerubahanPenjaga | null }> => {
+      const { data, changes } = await apiFetchEnvelope<LocationInfo>('/api/locations', {
+        method: 'POST',
+        body: JSON.stringify(location),
+      });
+      return { location: data, penjaga: changes ?? null };
+    },
     update: (location: LocationInfo) =>
       apiFetch<LocationInfo>(`/api/locations/${encodeURIComponent(location.id)}`, {
         method: 'PUT',
@@ -449,15 +468,19 @@ export const dataApi = {
       apiFetchEnvelope<Array<{ noSiriPendaftaran: string; keterangan: string; statusFizikal: string }>>(
         `/api/locations/${encodeURIComponent(id)}/assets`
       ),
-    /** Simpan semula senarai aset KEW.PA-7 bagi sesuatu lokasi (ganti sepenuhnya). */
-    replaceAssets: (
-      id: string,
-      assets: AssetPayload[]
-    ) =>
-      apiFetch<{ count: number }>(`/api/locations/${encodeURIComponent(id)}/assets`, {
-        method: 'PUT',
-        body: JSON.stringify({ assets }),
-      }),
+    /**
+     * Selaraskan senarai aset KEW.PA-7 bagi sesuatu lokasi (diff):
+     * aset sama dilangkau, baharu ditambah, berubah dikemas kini, tiada dalam
+     * KEW.PA-7 dipadam.
+     */
+    replaceAssets: (id: string, assets: AssetPayload[]) =>
+      apiFetch<{ count: number; ditambah: number; dikemasKini: number; sama: number; dipadam: number }>(
+        `/api/locations/${encodeURIComponent(id)}/assets`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ assets }),
+        }
+      ),
   },
 
   kewpa7: {

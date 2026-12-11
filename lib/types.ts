@@ -152,6 +152,23 @@ export interface OfficerRoleSummary {
   validTo: string | null;
 }
 
+/** Kiraan perubahan penjaga ruang selepas simpan (diff). */
+export interface PerubahanPenjaga {
+  ditambah: number;
+  dikemasKini: number;
+  dipadam: number;
+  sama: number;
+}
+
+/** Ringkasan perubahan selepas KEW.PA-7 disimpan (data dikemas kini mengikut perbezaan). */
+export interface RingkasanPerubahanKewpa7 {
+  aset: { count: number; ditambah: number; dikemasKini: number; sama: number; dipadam: number };
+  penjaga: PerubahanPenjaga | null;
+  /** Benar jika ada aset/penyelia yang ditambah, dikemas kini atau dipadam. */
+  adaPerubahan: boolean;
+  mesej: string;
+}
+
 export interface UserSession {
   id?: string;
   email: string;

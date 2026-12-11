@@ -37,6 +37,7 @@ import {
   RoleAssignment,
   PublicStats,
   AssetHealth,
+  RingkasanPerubahanKewpa7,
 } from '@/lib/types';
 import { dataApi, EMPTY_SETTINGS, ApiError, type AssetPayload } from '@/lib/dataApi';
 import { ShieldCheck } from 'lucide-react';
@@ -521,12 +522,20 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
   // KEW.PA-7 Extraction & Edge D1 Save Handler
   /**
    * Simpan KEW.PA-7 ke D1. Ralat **ditolak** kepada pemanggil (modal) supaya borang tidak
-   * ditutup dan data semakan kekal untuk dicuba semula.
+   * ditutup dan data semakan kekal untuk dicuba semula. Memulangkan ringkasan perubahan
+   * aset + penyelia — asas keputusan **cetak semula KEW.PA-7**.
    */
   const handleSaveKewpa7Record = async (
     record: Kewpa7Record,
     createdLocation?: LocationInfo
-  ): Promise<void> => {
+  ): Promise<RingkasanPerubahanKewpa7> => {
+    let ringkasan: RingkasanPerubahanKewpa7 = {
+      aset: { count: record.senaraiAset.length, ditambah: 0, dikemasKini: 0, sama: 0, dipadam: 0 },
+      penjaga: null,
+      adaPerubahan: false,
+      mesej: 'Tiada perubahan data ruang.',
+    };
+
     if (createdLocation) {
       const assetPayload = (record.senaraiAset || []).map((asset) => ({
         noSiriPendaftaran: asset.noSiriPendaftaran,
@@ -551,13 +560,15 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
       // Pelayan melakukan upsert ikut kod lokasi: muat naik semula menimpa ruang sedia ada
       // (nama, bangunan/aras, aset, penyelia) tanpa mencipta ruang pendua.
-      const saved = await dataApi.locations.create(locationPayload as LocationInfo);
+      const { location: saved, penjaga } = await dataApi.locations.createWithChanges(
+        locationPayload as LocationInfo
+      );
       setLocations((prev) => {
         const exists = prev.some((item) => item.id === saved.id);
         return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
       });
 
-      await dataApi.locations.replaceAssets(saved.id, assetPayload);
+      const aset = await dataApi.locations.replaceAssets(saved.id, assetPayload);
 
       if (record.r2Key) {
         await dataApi.kewpa7.linkDocument(record.r2Key, saved.id).catch(() => undefined);
@@ -565,6 +576,26 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
 
       // Muat semula senarai — kegagalan di sini tidak bermakna simpanan gagal.
       await reloadFromD1().catch(() => undefined);
+
+      const asetBerubah = aset.ditambah + aset.dikemasKini + aset.dipadam > 0;
+      const penjagaBerubah = penjaga
+        ? penjaga.ditambah + penjaga.dikemasKini + penjaga.dipadam > 0
+        : false;
+      const adaPerubahan = asetBerubah || penjagaBerubah;
+
+      const bahagianAset = `${aset.count} aset (${aset.ditambah} baharu, ${aset.dikemasKini} dikemas kini, ${aset.sama} sama, ${aset.dipadam} dipadam)`;
+      const bahagianPenjaga = penjaga
+        ? `penyelia: ${penjaga.ditambah} baharu, ${penjaga.dikemasKini} berubah, ${penjaga.dipadam} dipadam, ${penjaga.sama} sama`
+        : 'penyelia: tidak disentuh (tiada pegawai dalam borang)';
+
+      ringkasan = {
+        aset,
+        penjaga,
+        adaPerubahan,
+        mesej: adaPerubahan
+          ? `data dikemas kini — ${bahagianAset}; ${bahagianPenjaga}.`
+          : `tiada perubahan data (${bahagianAset}; ${bahagianPenjaga}).`,
+      };
     }
 
     addAuditLog({
@@ -573,13 +604,15 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
       resourceId: record.id,
       decision: 'PERMIT',
       policyId: 'POL_KEWPA7_AUTOMATED_PREFILL',
-      notes: `PPAJ/PPAU memuat naik KEW.PA-7 bagi ${record.lokasi} (${record.senaraiAset.length} unit aset). Data lokasi sedia ada ditimpa jika kod lokasi sama.`,
+      notes: `PPAJ/PPAU memuat naik KEW.PA-7 bagi ${record.lokasi} (${record.senaraiAset.length} unit aset). ${ringkasan.mesej}`,
     });
 
     showToast(
-      `KEW.PA-7 (${record.lokasi}) disimpan — ${record.senaraiAset.length} unit aset, penyelia & maklumat ruang dikemaskini.`,
-      'success'
+      `KEW.PA-7 (${record.lokasi}) disimpan — ${ringkasan.mesej}`,
+      ringkasan.adaPerubahan ? 'info' : 'success'
     );
+
+    return ringkasan;
   };
 
   // Settings Handlers
