@@ -40,6 +40,7 @@ import {
   RingkasanPerubahanKewpa7,
 } from '@/lib/types';
 import { dataApi, EMPTY_SETTINGS, ApiError, type AssetPayload } from '@/lib/dataApi';
+import { invalidateDepartments, loadDepartments } from '@/lib/useReferenceData';
 import { ShieldCheck } from 'lucide-react';
 import { NEW_VERSION_EVENT } from '@/lib/versionWatcher';
 import { ringkasLaporan, teksDokumen } from '@/lib/praJkpak';
@@ -123,6 +124,22 @@ export default function App() {
       setAuditLogs(await dataApi.audit.list());
     } catch {
       setAuditLogs([]);
+    }
+  };
+
+  /**
+   * Butang **Segerak**: muat semula semua rujukan D1 (jabatan, pegawai, lokasi, jadual,
+   * tetapan) supaya perubahan dibuat pentadbir lain — cth. jabatan/unit baharu — terus
+   * kelihatan tanpa memuat semula halaman.
+   */
+  const handleSegerak = async () => {
+    invalidateDepartments();
+    try {
+      await reloadFromD1();
+      if (isSystemAdmin) await reloadAuditLogs();
+      showToast('Data Cloudflare D1 disegerakkan — paparan dikemas kini.', 'success');
+    } catch (error) {
+      showToast(`Gagal menyegerakkan data: ${(error as Error).message}`, 'error');
     }
   };
 
@@ -221,6 +238,23 @@ export default function App() {
     | 'jabatan'
     | 'tetapan'
   >('home');
+
+  useEffect(() => {
+    // Selaraskan senarai jabatan setiap kali Direktori Jabatan dibuka: jabatan/unit baharu
+    // yang didaftarkan pentadbir lain (atau melalui skrip/migrasi) terus kelihatan.
+    if (activeTab !== 'jabatan' || !currentUser) return;
+    let active = true;
+    invalidateDepartments();
+    loadDepartments()
+      .then((list) => {
+        if (active) setDepartments(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [activeTab, currentUser]);
+
   const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
   const [editingSchedule, setEditingSchedule] = useState<InspectionSchedule | null>(null);
   const [showClaimModal, setShowClaimModal] = useState<boolean>(false);
@@ -992,7 +1026,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         isAdmin={isSystemAdmin}
         allowedTabs={isPelawat ? TAB_PELAWAT : isPemantau ? TAB_PEMANTAU : undefined}
         tahunSesi={settings.sesiTahun}
-        onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
+        onSync={handleSegerak}
         praJkpakCount={praJkpakCount}
         onOpenLogin={() => requireLogin()}
         onOpenUserProfile={() => {
@@ -1012,7 +1046,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
           currentUser={currentUser}
           activeTab={activeTab}
           tahunSesi={settings.sesiTahun}
-          onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
+          onSync={handleSegerak}
           onOpenClaimModal={() => {
             if (!currentUser) {
               showToast('Sila log masuk sebagai Pegawai Pemeriksa atau Penyelaras Aset.', 'info');
@@ -1339,7 +1373,7 @@ const gabungPeranan = (baharu: UserSession, lama?: UserSession): UserSession =>
         onLogout={handleLogout}
         isAdmin={isSystemAdmin}
         allowedTabs={isPelawat ? TAB_PELAWAT : isPemantau ? TAB_PEMANTAU : undefined}
-        onSync={() => showToast('Pangkalan data Cloudflare D1 berjaya disegerakkan.', 'success')}
+        onSync={handleSegerak}
         praJkpakCount={praJkpakCount}
         onOpenClaimModal={() => {
           if (!currentUser) {
