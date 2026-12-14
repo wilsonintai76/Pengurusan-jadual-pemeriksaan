@@ -22,7 +22,7 @@ import Kewpa7LocationFields from './kewpa7/Kewpa7LocationFields';
 import Kewpa7OfficerPanel from './kewpa7/Kewpa7OfficerPanel';
 import Kewpa7AssetTable from './kewpa7/Kewpa7AssetTable';
 import Kewpa7CredentialsDialog from './kewpa7/Kewpa7CredentialsDialog';
-import type { Kewpa7QueueItem } from './kewpa7/types';
+import type { AsetDiabaikanInfo, Kewpa7QueueItem } from './kewpa7/types';
 
 interface Kewpa7UploadModalProps {
   isOpen: boolean;
@@ -58,7 +58,7 @@ export default function Kewpa7UploadModal({
   const [pegawaiBaharu, setPegawaiBaharu] = useState<UserSession[]>([]);
   /**
    * Pegawai daripada blok **(a) Disediakan oleh** (KJ/KU). Ia penyedia borang, bukan penjaga
-   * ruang — dipaparkan sebagai rujukan sahaja supaya pengguna tidak perlu memadamnya.
+   * lokasi — dipaparkan sebagai rujukan sahaja supaya pengguna tidak perlu memadamnya.
    */
   const [penyediaKewpa7, setPenyediaKewpa7] = useState<PegawaiBertanggungjawab[]>([]);
   /** Senarai pegawai untuk pemilih: direktori + pegawai yang baru didaftarkan. */
@@ -98,11 +98,13 @@ export default function Kewpa7UploadModal({
     isu: Kewpa7Isu[];
   } | null>(null);
   const [semakanDisahkan, setSemakanDisahkan] = useState(false);
+  /** Baris aset yang diabaikan kerana No. Siri Pendaftaran bukan format KPT/PKS/H|I|R. */
+  const [asetDiabaikan, setAsetDiabaikan] = useState<AsetDiabaikanInfo | null>(null);
   const [matchedLocation, setMatchedLocation] = useState<{
     id: string;
     kodRuang: string;
     nama: string;
-    /** Kod jabatan sedia ada — mengekalkan pemilik ruang semasa muat naik semula KEW.PA-7. */
+    /** Kod jabatan sedia ada — mengekalkan pemilik lokasi semasa muat naik semula KEW.PA-7. */
     jabatan?: string;
   } | null>(null);
   const [r2Key, setR2Key] = useState<string>('');
@@ -168,7 +170,7 @@ export default function Kewpa7UploadModal({
   );
 
   // Pegawai Bertanggungjawab dipilih daripada Direktori Pegawai, dikumpul ikut jabatan.
-  // Pegawai penjaga ruang + pegawai yang dinamakan dalam KEW.PA-7 sentiasa boleh dipilih;
+  // Pegawai penjaga lokasi + pegawai yang dinamakan dalam KEW.PA-7 sentiasa boleh dipilih;
   // pegawai baharu didaftarkan oleh modal ini. Jawatan sedia ada akan dilantik PMT semasa simpan.
   const officerGroups = useMemo(() => {
     const baruSesi = new Set(pegawaiBaharu.map((officer) => officer.name.trim().toLowerCase()));
@@ -210,7 +212,7 @@ export default function Kewpa7UploadModal({
       const nama = String((entry as { nama?: unknown })?.nama ?? '').trim();
       if (!nama) return null;
 
-      // (b) Disahkan oleh = Penyelia Lokasi (penjaga ruang); (a) Disediakan oleh = KJ/KU.
+      // (b) Disahkan oleh = Penyelia Lokasi (penjaga lokasi); (a) Disediakan oleh = KJ/KU.
       const sumber = (entry as { sumber?: unknown })?.sumber;
       const tandaSumber: Pick<PegawaiBertanggungjawab, 'sumber'> =
         sumber === 'DISAHKAN' || sumber === 'DISEDIAKAN' ? { sumber } : {};
@@ -336,6 +338,7 @@ export default function Kewpa7UploadModal({
     });
     setPenyediaKewpa7([]);
     terapkanSemakan(null);
+    setAsetDiabaikan(null);
     setStep('review');
   };
 
@@ -345,7 +348,7 @@ export default function Kewpa7UploadModal({
     matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null
   ) => {
     const pegawaiKewpa7 = mapExtractedOfficers(d.pegawaiBertanggungjawabList);
-    // Penjaga ruang = blok (b) Disahkan oleh (Penyelia Lokasi). Penyedia (a) dipaparkan
+    // Penjaga lokasi = blok (b) Disahkan oleh (Penyelia Lokasi). Penyedia (a) dipaparkan
     // sebagai rujukan sahaja; jika borang tiada blok (b), guna senarai penuh sebagai sandaran.
     const pengesah = pegawaiKewpa7.filter((officer) => officer.sumber !== 'DISEDIAKAN');
     const penyedia = pegawaiKewpa7.filter((officer) => officer.sumber === 'DISEDIAKAN');
@@ -359,8 +362,8 @@ export default function Kewpa7UploadModal({
       senaraiAset: d.senaraiAset || [],
     });
     setMatchedLocation(matched);
-    // Ruang sedia ada: kekalkan jabatan pemiliknya supaya muat naik semula KEW.PA-7
-    // tidak memindahkan ruang ke jabatan lalai secara tidak sengaja.
+    // Lokasi sedia ada: kekalkan jabatan pemiliknya supaya muat naik semula KEW.PA-7
+    // tidak memindahkan lokasi ke jabatan lalai secara tidak sengaja.
     if (matched?.jabatan) setSelectedDeptCode(matched.jabatan);
   };
 
@@ -377,6 +380,10 @@ export default function Kewpa7UploadModal({
       ? { status: payload.status as Kewpa7StatusSemakan, isu: (payload.issues ?? []) as Kewpa7Isu[] }
       : null;
 
+  /** Normalisasi maklum balas `asetDiabaikan` daripada pelayan (null jika tiada). */
+  const diabaikanDaripada = (payload: any): AsetDiabaikanInfo | null =>
+    payload?.asetDiabaikan?.jumlah > 0 ? (payload.asetDiabaikan as AsetDiabaikanInfo) : null;
+
   const terapkanSemakan = (nilai: { status: Kewpa7StatusSemakan; isu: Kewpa7Isu[] } | null) => {
     setSemakan(nilai);
     setSemakanDisahkan(false);
@@ -390,6 +397,7 @@ export default function Kewpa7UploadModal({
     applyEntry(sasaran.data, sasaran.matched);
     setDiagnosticFrom({});
     terapkanSemakan(sasaran.semakan);
+    setAsetDiabaikan(sasaran.diabaikan ?? null);
     setStep('review');
   };
 
@@ -490,18 +498,21 @@ export default function Kewpa7UploadModal({
           data: any;
           matched: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
           semakan: { status: Kewpa7StatusSemakan; isu: Kewpa7Isu[] } | null;
+          diabaikan: AsetDiabaikanInfo | null;
         }> =
           Array.isArray(payload.lokasiList) && payload.lokasiList.length > 1
             ? payload.lokasiList.map((item: any) => ({
                 data: item.data,
                 matched: item.matchedLocation ?? null,
                 semakan: semakanDaripada(item),
+                diabaikan: diabaikanDaripada(item) ?? diabaikanDaripada(payload),
               }))
             : [
                 {
                   data: payload.data,
                   matched: payload.matchedLocation ?? null,
                   semakan: semakanDaripada(payload),
+                  diabaikan: diabaikanDaripada(payload),
                 },
               ];
 
@@ -512,6 +523,7 @@ export default function Kewpa7UploadModal({
         applyEntry(entries[0].data, entries[0].matched);
         setDiagnosticFrom(payload);
         terapkanSemakan(entries[0].semakan);
+        setAsetDiabaikan(entries[0].diabaikan);
         setR2Key(String(payload.r2Key ?? ''));
         setTimeout(() => setStep('review'), 400);
       } else {
@@ -636,8 +648,8 @@ export default function Kewpa7UploadModal({
       /**
        * Jawatan tercetak dalam KEW.PA-7 (cth "PENYELIA ASRAMA", "PPPT") ialah gelaran HR —
        * bukan antara 8 peranan PBAC. Ia tidak didaftarkan sebagai jawatan sistem: pegawai
-       * didaftarkan tanpa jawatan, kemudian lantikan **Penyelia Lokasi** bagi ruang ini
-       * (dibuat oleh `syncCustodians` semasa simpan yang sama) memberi akses penjaga ruang.
+       * didaftarkan tanpa jawatan, kemudian lantikan **Penyelia Lokasi** bagi lokasi ini
+       * (dibuat oleh `syncCustodians` semasa simpan yang sama) memberi akses penjaga lokasi.
        */
       const perananPendaftaran = '';
       // Pegawai yang baru didaftarkan dalam percubaan ini — id sebenar menggantikan `NEW:`
@@ -907,6 +919,7 @@ export default function Kewpa7UploadModal({
                 onSemakanDisahkan={setSemakanDisahkan}
                 matchedLocation={matchedLocation}
                 extractDiagnostic={extractDiagnostic}
+                asetDiabaikan={asetDiabaikan}
               />
 
               <Kewpa7LocationFields
@@ -991,8 +1004,8 @@ export default function Kewpa7UploadModal({
                 disabled={isSaving || (semakan?.status === 'kuarantin' && !semakanDisahkan)}
                 title={
                   matchedLocation
-                    ? `Ruang ${matchedLocation.kodRuang} sudah wujud — tetapan aset & penyelia akan diselaraskan mengikut perbezaan (bukan ditimpa bulat-bulat).`
-                    : 'Kod ruang belum wujud — ruang baharu akan didaftarkan bersama aset dan penyelia daripada KEW.PA-7.'
+                    ? `Lokasi ${matchedLocation.kodRuang} sudah wujud — tetapan aset & penyelia akan diselaraskan mengikut perbezaan (bukan ditimpa bulat-bulat).`
+                    : 'Kod lokasi belum wujud — lokasi baharu akan didaftarkan bersama aset dan penyelia daripada KEW.PA-7.'
                 }
                 className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition flex items-center gap-1.5 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
               >

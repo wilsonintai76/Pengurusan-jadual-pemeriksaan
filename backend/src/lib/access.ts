@@ -24,8 +24,8 @@ export const BASE_PERMISSIONS = [
 ] as const;
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
-  { kunci: 'lokasi.lihat', label: 'Lihat direktori lokasi & ruang', modul: 'Lokasi' },
-  { kunci: 'lokasi.urus', label: 'Daftar / kemaskini ruang', modul: 'Lokasi' },
+  { kunci: 'lokasi.lihat', label: 'Lihat direktori lokasi', modul: 'Lokasi' },
+  { kunci: 'lokasi.urus', label: 'Daftar / kemaskini lokasi', modul: 'Lokasi' },
   { kunci: 'kewpa7.muatnaik', label: 'Muat naik KEW.PA-7', modul: 'Lokasi' },
   { kunci: 'jadual.lihat', label: 'Lihat jadual pemeriksaan', modul: 'Jadual' },
   { kunci: 'jadual.urus', label: 'Cipta / ubah jadual pemeriksaan', modul: 'Jadual' },

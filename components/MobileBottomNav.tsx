@@ -150,7 +150,7 @@ export default function MobileBottomNav({
                   <MapPin className="w-4 h-4 text-amber-600" />
                   <span>Direktori Lokasi & Makmal</span>
                 </div>
-                <span className="text-[10px] text-slate-400">Ruang Aset</span>
+                <span className="text-[10px] text-slate-400">Lokasi Aset</span>
               </button>
 
               <button

@@ -132,7 +132,7 @@ export default function DirektoriJabatanSection({
     if (usage && !usage.canDelete) {
       const rujukan = [
         usage.pegawai > 0 ? `${usage.pegawai} pegawai` : null,
-        usage.lokasi > 0 ? `${usage.lokasi} lokasi ruang (${usage.aset} aset)` : null,
+        usage.lokasi > 0 ? `${usage.lokasi} lokasi (${usage.aset} aset)` : null,
         usage.jadual > 0 ? `${usage.jadual} jadual pemeriksaan` : null,
         usage.statistikKitaran > 0 ? `${usage.statistikKitaran} statistik kitaran` : null,
         usage.rekodAudit > 0 ? `${usage.rekodAudit} rekod audit` : null,
@@ -141,7 +141,7 @@ export default function DirektoriJabatanSection({
       window.alert(
         `Jabatan ${dept.id} (${dept.name}) TIDAK boleh dipadam.\n\n` +
           `Masih dirujuk oleh:\n• ${rujukan.join('\n• ')}\n\n` +
-          'Kesan jika dipadam secara paksa: pegawai kehilangan jabatan, lokasi ruang menjadi yatim ' +
+          'Kesan jika dipadam secara paksa: pegawai kehilangan jabatan, lokasi menjadi yatim ' +
           '(aset KEW.PA-7 tidak lagi terikat pada jabatan), dan jadual pemeriksaan kehilangan unit ' +
           'pemilik — sebahagiannya akan gagal (FK) dan sebahagian lagi menjadi data tergantung.\n\n' +
           'Langkah selamat: pindahkan pegawai, lokasi dan jadual ke jabatan lain dahulu, ' +
@@ -258,7 +258,7 @@ export default function DirektoriJabatanSection({
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Jumlah Ruang/Makmal</span>
+          <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">Jumlah Lokasi/Makmal</span>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-2xl font-extrabold text-emerald-700 font-mono">{totalLokasiAll}</span>
             <span className="text-xs text-emerald-600">lokasi fizikal</span>
@@ -399,7 +399,7 @@ export default function DirektoriJabatanSection({
                       />
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                      <span>{dept.totalLokasi || 0} Lokasi Ruang</span>
+                      <span>{dept.totalLokasi || 0} Lokasi</span>
                       <span>{dept.totalAset || 0} Unit Aset</span>
                     </div>
                   </div>
@@ -532,7 +532,7 @@ export default function DirektoriJabatanSection({
                       </td>
 
                       <td className="py-3.5 px-3 text-center font-mono">
-                        <span className="font-bold text-slate-800">{dept.totalLokasi || 0}</span> ruang
+                        <span className="font-bold text-slate-800">{dept.totalLokasi || 0}</span> lokasi
                         <span className="block text-[10px] text-slate-400">{dept.totalAset || 0} unit aset</span>
                       </td>
 

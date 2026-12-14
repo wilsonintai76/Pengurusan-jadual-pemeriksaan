@@ -81,7 +81,7 @@ export default function DirektoriLokasiTable({
                         </span>
                         <button
                           onClick={() => onCopyCode(loc.kodRuang)}
-                          title="Salin Kod Ruang"
+                          title="Salin Kod Lokasi"
                           className="p-1 rounded text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition opacity-0 group-hover:opacity-100"
                         >
                           {copiedCode === loc.kodRuang ? (
@@ -106,10 +106,12 @@ export default function DirektoriLokasiTable({
                           <MapPin className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
-                          <Building className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span className="group-hover:text-slate-700">
-                            {loc.bangunan || 'Luar Bangunan'}
-                          </span>
+                          {loc.bangunan ? (
+                            <>
+                              <Building className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span className="group-hover:text-slate-700">{loc.bangunan}</span>
+                            </>
+                          ) : null}
                           {loc.aras ? (
                             <>
                               <span className="text-slate-300">&bull;</span>
@@ -266,7 +268,7 @@ export default function DirektoriLokasiTable({
 
       {/* Footer info bar */}
       <div className="bg-slate-50 p-3.5 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2 font-mono">
-        <span>Pematuhan 1PP AM 2.4 Para 24 &bull; Borang KEW.PA-7 Wajib Dipamerkan di Pintu Masuk Setiap Ruang</span>
+        <span>Pematuhan 1PP AM 2.4 Para 24 &bull; Borang KEW.PA-7 Wajib Dipamerkan di Pintu Masuk Setiap Lokasi</span>
         <span>Jumlah Aset Berdaftar: <strong className="text-slate-800">{totalAset} Unit</strong></span>
       </div>
     </div>

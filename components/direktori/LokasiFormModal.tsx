@@ -62,7 +62,7 @@ export default function LokasiFormModal({
                 <h3 className="font-bold text-sm sm:text-base">
                   {editingLocation ? 'Kemaskini Maklumat Lokasi' : 'Daftar Lokasi Baru'}
                 </h3>
-                <p className="text-[11px] text-slate-300">Pendaftaran Makmal, Bengkel atau Ruang Aset POLIKU</p>
+                <p className="text-[11px] text-slate-300">Pendaftaran Makmal, Bengkel atau Lokasi Aset POLIKU</p>
               </div>
             </div>
 
@@ -148,7 +148,7 @@ export default function LokasiFormModal({
                 </div>
               )}
               <p className="text-[10px] text-slate-400 leading-tight">
-                Memuat naik fail KEW.PA-7 akan mengisi nama lokasi, kod ruang, pegawai bertanggungjawab, dan jumlah aset secara automatik ke dalam ruangan input di bawah.
+                Memuat naik fail KEW.PA-7 akan mengisi nama lokasi, kod lokasi, pegawai bertanggungjawab, dan jumlah aset secara automatik ke dalam ruangan input di bawah.
               </p>
             </div>
 
@@ -213,8 +213,8 @@ export default function LokasiFormModal({
                 />
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
                   {jenisLokasi === 'KAW'
-                    ? 'Segmen: kod ruang / KAW / kod kawasan.'
-                    : 'Segmen: kod ruang / kategori / bangunan / aras / bilik. Bangunan & Aras diisi automatik.'}
+                    ? 'Segmen: kod lokasi / KAW / kod tempat — setiap kod KAW (cth. 01, 04) ialah satu lokasi.'
+                    : 'Segmen: kod lokasi / kategori / bangunan / aras / bilik. Bangunan & Aras diisi automatik.'}
                 </span>
               </div>
 
@@ -238,7 +238,7 @@ export default function LokasiFormModal({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Nama Lokasi / Makmal / Ruang *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Nama Lokasi / Makmal *</label>
               <input
                 type="text"
                 required
@@ -251,8 +251,9 @@ export default function LokasiFormModal({
 
             {jenisLokasi === 'KAW' ? (
               <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
-                <strong>Luar Bangunan (KAW)</strong> — tiada Bangunan/Blok dan tiada Aras. Rekod ini
-                dikumpulkan di bawah <code>Luar Bangunan (KAW)</code> untuk tujuan peta &amp; laporan.
+                <strong>Luar Bangunan (KAW)</strong> — tiada Bangunan/Blok dan tiada Aras. Medan
+                Bangunan dibiarkan kosong; setiap kod KAW ialah satu lokasi dan dipaparkan terus
+                dalam Peta Visual Interaktif di bawah kumpulan <code>Luar Bangunan</code>.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -288,7 +289,7 @@ export default function LokasiFormModal({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:border-amber-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Bangunan &amp; aras diambil daripada kod ruang KEW.PA-7.
+                    Bangunan &amp; aras diambil daripada kod lokasi KEW.PA-7.
                   </span>
                 </div>
               </div>
@@ -296,7 +297,7 @@ export default function LokasiFormModal({
             <div className="pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <h4 className="font-bold text-slate-800">
-                  Maklumat Pegawai Penjaga Ruang
+                  Maklumat Pegawai Penjaga Lokasi
                   <span className="ml-2 font-mono text-[10px] font-bold text-slate-500">
                     {(formData.pegawaiBertanggungjawabList ?? []).length} penjaga
                   </span>
@@ -313,7 +314,7 @@ export default function LokasiFormModal({
 
               {(formData.pegawaiBertanggungjawabList ?? []).length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-[11px] italic text-slate-500">
-                  Belum Dilantik — pilih pegawai daripada Direktori Pegawai. Ruang tanpa penjaga
+                  Belum Dilantik — pilih pegawai daripada Direktori Pegawai. Lokasi tanpa penjaga
                   dipaparkan sebagai <strong>Belum Dilantik</strong> dalam direktori.
                 </p>
               ) : (
@@ -417,7 +418,7 @@ export default function LokasiFormModal({
 
               <span className="text-[10px] text-slate-400 mt-2 block">
                 Diambil daripada Direktori Pegawai (jabatan &amp; peranan diselaraskan di sana).
-                Setiap penjaga disimpan sebagai lantikan <strong>Penyelia Lokasi</strong> bagi ruang ini.
+                Setiap penjaga disimpan sebagai lantikan <strong>Penyelia Lokasi</strong> bagi lokasi ini.
               </span>
             </div>
 
@@ -437,7 +438,7 @@ export default function LokasiFormModal({
               <div className="flex items-start gap-2 p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
                 <Building className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
                 <span>
-                  Lokasi ruang dipaparkan melalui <strong>bangunan pada imej peta kampus</strong>{' '}
+                  Lokasi dipaparkan melalui <strong>bangunan pada imej peta kampus</strong>{' '}
                   (Direktori Lokasi → Peta Bangunan). Tiada GPS atau peta luar diperlukan;
                   koordinat sedia ada dikekalkan untuk rekod KEW.PA-7.
                 </span>

@@ -34,7 +34,12 @@ export interface LocationRecord {
   jabatan: string;
   kategoriRuang: string;
   bangunan: string;
+  /** Id bangunan kanonik (`locations.building_id`) — pautan ruang kepada pin peta. */
+  buildingId: string;
   aras: string;
+  /** Pin lokasi pada imej peta kampus (%, 0–100) — Luar Bangunan tiada pin bangunan. */
+  mapX?: number;
+  mapY?: number;
   kumpulanAras?: string;
   kumpulanNama?: string;
   penjaga: string;

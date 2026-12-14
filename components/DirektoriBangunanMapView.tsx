@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Building2,
@@ -17,13 +17,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { BuildingInfo } from '@/lib/types';
+import type { BuildingInfo, LocationInfo } from '@/lib/types';
 import { dataApi, storageFileUrl } from '@/lib/dataApi';
+import { jenisKodLokasi } from '@/lib/kodLokasi';
 
 interface DirektoriBangunanMapViewProps {
   canManage: boolean;
+  /** Semua lokasi berdaftar — untuk mengesan lokasi yang terpaut pada bangunan lain. */
+  locations: LocationInfo[];
   onShowToast?: (message: string, type?: 'success' | 'error' | 'info') => void;
-  /** Dipanggil selepas bangunan disimpan/dipadam — lokasi merujuk nama bangunan. */
+  /** Dipanggil selepas bangunan/pin lokasi berubah — lokasi merujuk nama bangunan. */
   onBuildingsChanged?: () => void | Promise<void>;
 }
 
@@ -40,7 +43,6 @@ interface BuildingDraft {
   id?: string;
   kod: string;
   nama: string;
-  kampusZon: string;
   /** Kedudukan pada imej peta (peratus 0–100). */
   mapX: number | null;
   mapY: number | null;
@@ -67,10 +69,48 @@ const escapeHtml = (value: string): string =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+const normalizeText = (value?: string | null): string => (value ?? '').trim().toLowerCase();
+
+/** Segmen bangunan dalam kod lokasi KEW.PA-7 (`130101 / BGN / BSA1 / 01 / B01` → `BSA1`). */
+const segmenBangunanKod = (kodRuang: string): string => {
+  const parts = String(kodRuang ?? '')
+    .split('/')
+    .map((part) => part.trim());
+  return parts[1]?.toUpperCase() === 'BGN' ? parts[2] ?? '' : '';
+};
+
+/**
+ * Pemilik sebenar setiap lokasi: segmen bangunan dalam kod KEW.PA-7 dipadankan
+ * kepada `buildings.kod` dahulu (cth. `BSA1`), kemudian nama bangunan sebagai
+ * sandaran. Satu lokasi hanya boleh dimiliki satu bangunan — rekod pendua yang
+ * kosong tidak boleh "menuntut" lokasi bangunan lain.
+ */
+function petakanPemilikRuang(
+  buildings: BuildingInfo[],
+  locations: LocationInfo[]
+): Map<string, BuildingInfo> {
+  const byKod = new Map<string, BuildingInfo>();
+  const byNama = new Map<string, BuildingInfo>();
+  buildings.forEach((building) => {
+    const kod = normalizeText(building.kod);
+    if (kod) byKod.set(kod, building);
+    const nama = normalizeText(building.nama);
+    if (nama) byNama.set(nama, building);
+  });
+
+  const pemilik = new Map<string, BuildingInfo>();
+  locations.forEach((location) => {
+    const segmen = normalizeText(segmenBangunanKod(location.kodRuang));
+    const building =
+      (segmen ? byKod.get(segmen) : undefined) ?? byNama.get(normalizeText(location.bangunan));
+    if (building) pemilik.set(location.id, building);
+  });
+  return pemilik;
+}
+
 const emptyDraft = (): BuildingDraft => ({
   kod: '',
   nama: '',
-  kampusZon: '',
   mapX: null,
   mapY: null,
   mapW: 0,
@@ -83,13 +123,16 @@ const emptyDraft = (): BuildingDraft => ({
  */
 export default function DirektoriBangunanMapView({
   canManage,
+  locations,
   onShowToast,
   onBuildingsChanged,
 }: DirektoriBangunanMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
   const leafletRef = useRef<any>(null);
   const buildingLayerRef = useRef<any>(null);
+  const locationLayerRef = useRef<any>(null);
   const draftLayerRef = useRef<any>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const imageSizeRef = useRef<ImageSize>(FALLBACK_SIZE);
@@ -103,6 +146,7 @@ export default function DirektoriBangunanMapView({
 
   const [buildings, setBuildings] = useState<BuildingInfo[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mapImage, setMapImage] = useState<{ url: string; size: ImageSize } | null>(null);
   const [mapReady, setMapReady] = useState<boolean>(false);
@@ -113,6 +157,11 @@ export default function DirektoriBangunanMapView({
   const [drawMode, setDrawMode] = useState<DrawMode>('pin');
   const [form, setForm] = useState<BuildingDraft | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isAttaching, setIsAttaching] = useState<boolean>(false);
+  /** Lokasi Luar Bangunan yang sedang ditanda pin pada imej peta. */
+  const [pinTarget, setPinTarget] = useState<LocationInfo | null>(null);
+  const [pinDraft, setPinDraft] = useState<{ x: number; y: number } | null>(null);
+  const [isPinning, setIsPinning] = useState<boolean>(false);
 
   const editingId = form?.id ?? null;
 
@@ -134,14 +183,18 @@ export default function DirektoriBangunanMapView({
     };
   };
 
-  // Klik peta: letak pin bangunan.
+  // Klik peta: letak pin lokasi (jika ada) atau pin bangunan.
   useEffect(() => {
     clickHandlerRef.current = (latlng: any) => {
       if (!canManage || drawMode !== 'pin') return;
       const { x, y } = latLngToPct(latlng.lat, latlng.lng);
+      if (pinTarget) {
+        setPinDraft({ x, y });
+        return;
+      }
       setForm((prev) => ({ ...(prev ?? emptyDraft()), mapX: x, mapY: y, mapW: 0, mapH: 0 }));
     };
-  }, [canManage, drawMode]);
+  }, [canManage, drawMode, pinTarget]);
 
   // Seret untuk melukis kotak bangunan.
   useEffect(() => {
@@ -205,8 +258,14 @@ export default function DirektoriBangunanMapView({
     };
   }, [canManage, drawMode]);
 
-  const loadBuildings = async () => {
-    setIsLoading(true);
+  /**
+   * `initial` hanya untuk muatan pertama. Muat semula selepas simpan/padam
+   * mesti mengekalkan DOM peta — jika kad "Memuatkan…" menggantikannya,
+   * Leaflet kehilangan kontena dan peta menjadi kosong.
+   */
+  const loadBuildings = async (initial = false) => {
+    if (initial) setIsLoading(true);
+    else setIsRefreshing(true);
     setLoadError(null);
     try {
       const [list, settings] = await Promise.all([dataApi.buildings.list(), dataApi.settings.get()]);
@@ -229,12 +288,13 @@ export default function DirektoriBangunanMapView({
       setLoadError(error?.message ?? 'Gagal memuatkan senarai bangunan.');
       setBuildings([]);
     } finally {
-      setIsLoading(false);
+      if (initial) setIsLoading(false);
+      else setIsRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadBuildings();
+    loadBuildings(true);
   }, []);
 
   // Inisialisasi peta imej kampus.
@@ -272,6 +332,7 @@ export default function DirektoriBangunanMapView({
       map.setMaxBounds(bounds.pad(0.5));
 
       buildingLayerRef.current = L.layerGroup().addTo(map);
+      locationLayerRef.current = L.layerGroup().addTo(map);
       draftLayerRef.current = L.layerGroup().addTo(map);
 
       map.on('click', (event: any) => clickHandlerRef.current(event.latlng));
@@ -299,6 +360,7 @@ export default function DirektoriBangunanMapView({
         mapInstanceRef.current = null;
       }
       buildingLayerRef.current = null;
+      locationLayerRef.current = null;
       draftLayerRef.current = null;
       previewRectRef.current = null;
       drawStartRef.current = null;
@@ -319,20 +381,32 @@ export default function DirektoriBangunanMapView({
     }
   }, [drawMode, canManage, mapReady]);
 
+  /** Borang kemas kini berada di atas senarai yang boleh di-scroll — bawa ke pandangan. */
+  const panFormKeAtas = useCallback(() => {
+    window.setTimeout(() => {
+      listScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 0);
+  }, []);
+
   /** Pilih bangunan sedia ada untuk dikemas kini. */
   const selectBuilding = (building: BuildingInfo, fly = true) => {
     setSelectedId(building.id);
+    setPinTarget(null);
+    setPinDraft(null);
     setForm({
       id: building.id,
       kod: building.kod,
       nama: building.nama,
-      kampusZon: building.kampusZon,
       mapX: hasMapPos(building) ? Number(building.mapX) : null,
       mapY: hasMapPos(building) ? Number(building.mapY) : null,
       mapW: isBox(building) ? Number(building.mapW) : 0,
       mapH: isBox(building) ? Number(building.mapH) : 0,
       totalLokasi: building.totalLokasi,
     });
+    // Selaraskan alat dengan tanda sedia ada: bangunan belum ditanda/pin → Pin
+    // supaya klik pada peta terus meletakkan pin (bukan seret Kotak).
+    setDrawMode(hasMapPos(building) && isBox(building) ? 'box' : 'pin');
+    panFormKeAtas();
 
     if (!fly || !mapInstanceRef.current || !hasMapPos(building)) return;
     const map = mapInstanceRef.current;
@@ -367,12 +441,14 @@ export default function DirektoriBangunanMapView({
     layerGroup.clearLayers();
 
     buildings.forEach((building) => {
+      // Bangunan pseudo Luar Bangunan tiada pin — lokasinya ditanda sendiri.
+      if ((building.kod || '').trim().toUpperCase() === 'KAW') return;
       // Bangunan yang sedang diedit dipaparkan melalui pin/kotak draf.
       if (editingId === building.id || !hasMapPos(building)) return;
 
       const isSelected = selectedId === building.id;
       const label = escapeHtml(building.nama);
-      const tooltip = `${label} • ${building.totalLokasi} ruang`;
+      const tooltip = `${label} • ${building.totalLokasi} lokasi`;
 
       if (isBox(building)) {
         const bounds = shapeBounds(building);
@@ -436,6 +512,42 @@ export default function DirektoriBangunanMapView({
     if (!L || !layerGroup) return;
 
     layerGroup.clearLayers();
+
+    // Draf pin lokasi Luar Bangunan.
+    if (pinTarget && pinDraft) {
+      const label = escapeHtml(pinTarget.nama);
+      const icon = L.divIcon({
+        className: 'lokasi-draft-pin',
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; transform:translate(-50%,-100%);">
+            <div style="
+              background:#6366f1; color:#ffffff; border:2px solid #e0e7ff; border-radius:10px;
+              padding:3px 9px; font-size:11px; font-weight:800; white-space:nowrap;
+              box-shadow:0 8px 18px rgba(0,0,0,0.45); font-family:inherit;
+            ">${label} • pin lokasi</div>
+            <div style="width:14px;height:14px;margin-top:2px;border-radius:50%;background:#6366f1;border:2px solid #ffffff;box-shadow:0 0 0 4px rgba(99,102,241,0.3);"></div>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const marker = L.marker(pctToLatLng(pinDraft.x, pinDraft.y), {
+        icon,
+        draggable: canManage,
+        zIndexOffset: 950,
+      }).addTo(layerGroup);
+
+      if (canManage) {
+        marker.on('dragend', (event: any) => {
+          const position = event.target.getLatLng();
+          const { x, y } = latLngToPct(position.lat, position.lng);
+          setPinDraft({ x, y });
+        });
+      }
+      return;
+    }
+
     if (!form || form.mapX === null || form.mapY === null) return;
 
     const label = escapeHtml(form.nama.trim() || 'Bangunan baharu');
@@ -490,33 +602,97 @@ export default function DirektoriBangunanMapView({
         setForm((prev) => (prev ? { ...prev, mapX: x, mapY: y } : prev));
       });
     }
-  }, [form, canManage, mapReady]);
+  }, [form, pinTarget, pinDraft, canManage, mapReady]);
 
   useEffect(() => {
     const timer = setTimeout(() => mapInstanceRef.current?.invalidateSize(), 220);
     return () => clearTimeout(timer);
   }, [isFullscreen]);
 
-  const markedCount = useMemo(
-    () => buildings.filter((building) => hasMapPos(building)).length,
+  /** Bangunan sebenar — Luar Bangunan (KAW) bukan bangunan yang perlu dipin. */
+  const bangunanPeta = useMemo(
+    () => buildings.filter((building) => (building.kod || '').trim().toUpperCase() !== 'KAW'),
     [buildings]
   );
-  const unmarkedCount = buildings.length - markedCount;
+
+  const markedCount = useMemo(
+    () => bangunanPeta.filter((building) => hasMapPos(building)).length,
+    [bangunanPeta]
+  );
+  const unmarkedCount = bangunanPeta.length - markedCount;
+
+  /** Luar Bangunan (KAW): tiada pin bangunan, jadi setiap lokasi ditanda sendiri. */
+  const lokasiLuar = useMemo(
+    () => locations.filter((location) => jenisKodLokasi(location.kodRuang) === 'KAW'),
+    [locations]
+  );
+  /** Bilangan lokasi Luar Bangunan yang sudah mempunyai pin. */
+  const lokasiLuarBerpin = useMemo(
+    () => lokasiLuar.filter((location) => hasMapPos(location)).length,
+    [lokasiLuar]
+  );
+
+  // Pin lokasi Luar Bangunan yang telah disimpan pada imej peta.
+  useEffect(() => {
+    if (!mapReady) return;
+    const L = leafletRef.current;
+    const layerGroup = locationLayerRef.current;
+    if (!L || !layerGroup) return;
+
+    layerGroup.clearLayers();
+    lokasiLuar.forEach((location) => {
+      if (!hasMapPos(location)) return;
+
+      const isSelected = pinTarget?.id === location.id;
+      const label = escapeHtml(location.nama);
+      const icon = L.divIcon({
+        className: 'lokasi-luar-pin',
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; transform:translate(-50%,-100%);">
+            <div style="
+              display:flex; align-items:center; gap:4px;
+              background:${isSelected ? '#f59e0b' : '#6366f1'}; color:#ffffff;
+              border:2px solid #ffffff; border-radius:9px; padding:2px 7px; font-size:10px;
+              font-weight:800; white-space:nowrap; box-shadow:0 8px 18px rgba(0,0,0,0.45);
+              font-family:inherit;
+            ">📍 ${label}</div>
+            <div style="width:11px;height:11px;margin-top:2px;border-radius:50%;background:${isSelected ? '#f59e0b' : '#6366f1'};border:2px solid #ffffff;"></div>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const marker = L.marker(pctToLatLng(Number(location.mapX), Number(location.mapY)), {
+        icon,
+        zIndexOffset: 700,
+      });
+      marker.bindTooltip(`${label} • ${escapeHtml(location.kodRuang)}`, { direction: 'top' });
+      marker.on('click', (event: any) => {
+        L.DomEvent.stopPropagation(event);
+        setForm(null);
+        setSelectedId(null);
+        setDrawMode('pin');
+        setPinTarget(location);
+        setPinDraft({ x: Number(location.mapX), y: Number(location.mapY) });
+        panFormKeAtas();
+      });
+      marker.addTo(layerGroup);
+    });
+  }, [lokasiLuar, pinTarget?.id, mapReady, panFormKeAtas]);
 
   const filteredBuildings = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
-    return buildings.filter((building) => {
+    return bangunanPeta.filter((building) => {
       const marked = hasMapPos(building);
       if (listFilter === 'marked' && !marked) return false;
       if (listFilter === 'unmarked' && marked) return false;
       if (!keyword) return true;
       return (
-        building.nama.toLowerCase().includes(keyword) ||
-        building.kod.toLowerCase().includes(keyword) ||
-        building.kampusZon.toLowerCase().includes(keyword)
+        building.nama.toLowerCase().includes(keyword) || building.kod.toLowerCase().includes(keyword)
       );
     });
-  }, [buildings, searchTerm, listFilter]);
+  }, [bangunanPeta, searchTerm, listFilter]);
 
   /** Nama bertindih dengan bangunan sedia ada (bangunan dicipta automatik daripada KEW.PA-7). */
   const duplicateMatch = useMemo(() => {
@@ -524,15 +700,111 @@ export default function DirektoriBangunanMapView({
     const keyword = form.nama.trim().toLowerCase();
     if (!keyword) return null;
     return (
-      buildings.find(
+      bangunanPeta.find(
         (building) => building.id !== form.id && building.nama.trim().toLowerCase() === keyword
       ) ?? null
     );
-  }, [form, buildings]);
+  }, [form, bangunanPeta]);
+
+  const selectedBuilding = useMemo(
+    () => buildings.find((building) => building.id === selectedId) ?? null,
+    [buildings, selectedId]
+  );
+
+  const pemilikRuang = useMemo(
+    () => petakanPemilikRuang(buildings, locations),
+    [buildings, locations]
+  );
+
+  /** Bilangan lokasi yang sepatutnya dimiliki setiap bangunan tetapi masih terpaut pada rekod lain. */
+  const tersasarMengikutBangunan = useMemo(() => {
+    const counts = new Map<string, number>();
+    locations.forEach((location) => {
+      const pemilik = pemilikRuang.get(location.id);
+      if (!pemilik || pemilik.id === location.buildingId) return;
+      counts.set(pemilik.id, (counts.get(pemilik.id) ?? 0) + 1);
+    });
+    return counts;
+  }, [locations, pemilikRuang]);
+
+  const unmatchedRooms = useMemo(
+    () =>
+      selectedBuilding
+        ? locations.filter((location) => {
+            const pemilik = pemilikRuang.get(location.id);
+            return (
+              pemilik?.id === selectedBuilding.id && location.buildingId !== selectedBuilding.id
+            );
+          })
+        : [],
+    [locations, selectedBuilding, pemilikRuang]
+  );
+
+  const handleAttachRooms = async () => {
+    if (!canManage || !selectedBuilding || unmatchedRooms.length === 0) return;
+    setIsAttaching(true);
+    const nama = selectedBuilding.nama;
+    try {
+      const hasil = await dataApi.buildings.assignRooms(
+        selectedBuilding.id,
+        unmatchedRooms.map((room) => room.id)
+      );
+      await loadBuildings();
+      notify(`${hasil.moved} lokasi dipautkan kepada ${nama}.`, 'success');
+      await onBuildingsChanged?.();
+    } catch (error: any) {
+      notify(error?.message ?? 'Gagal memautkan lokasi.', 'error');
+    } finally {
+      setIsAttaching(false);
+    }
+  };
+
+  /** Tanda pin bagi satu lokasi Luar Bangunan (tiada bangunan untuk dipin). */
+  const startPinLocation = (location: LocationInfo) => {
+    setForm(null);
+    setSelectedId(null);
+    setDrawMode('pin');
+    setPinTarget(location);
+    setPinDraft(hasMapPos(location) ? { x: Number(location.mapX), y: Number(location.mapY) } : null);
+    panFormKeAtas();
+
+    const map = mapInstanceRef.current;
+    if (map && hasMapPos(location)) {
+      map.setView(
+        pctToLatLng(Number(location.mapX), Number(location.mapY)),
+        Math.min(Math.max(map.getZoom(), 1), 2.5)
+      );
+    }
+    notify(`Klik imej peta untuk meletakkan pin "${location.nama}".`, 'info');
+  };
+
+  const cancelPinLocation = () => {
+    setPinTarget(null);
+    setPinDraft(null);
+  };
+
+  const simpanPinLocation = async () => {
+    if (!canManage || !pinTarget || !pinDraft) return;
+    setIsPinning(true);
+    try {
+      await dataApi.locations.setPin(pinTarget.id, pinDraft.x, pinDraft.y);
+      notify(`Pin lokasi "${pinTarget.nama}" disimpan pada peta kampus.`, 'success');
+      setPinTarget(null);
+      setPinDraft(null);
+      await onBuildingsChanged?.();
+    } catch (error: any) {
+      notify(error?.message ?? 'Gagal menyimpan pin lokasi.', 'error');
+    } finally {
+      setIsPinning(false);
+    }
+  };
 
   const startNewBuilding = () => {
     setSelectedId(null);
+    setPinTarget(null);
+    setPinDraft(null);
     setForm(emptyDraft());
+    panFormKeAtas();
     notify(
       drawMode === 'box'
         ? 'Seret pada imej peta untuk melukis kotak bangunan.'
@@ -544,6 +816,8 @@ export default function DirektoriBangunanMapView({
   const cancelForm = () => {
     setForm(null);
     setSelectedId(null);
+    setPinTarget(null);
+    setPinDraft(null);
     drawStartRef.current = null;
     if (previewRectRef.current && mapInstanceRef.current) {
       mapInstanceRef.current.removeLayer(previewRectRef.current);
@@ -575,7 +849,6 @@ export default function DirektoriBangunanMapView({
       const payload = {
         kod: form.kod.trim() || undefined,
         nama,
-        kampusZon: form.kampusZon.trim() || 'Zon Lain',
         mapX: form.mapX,
         mapY: form.mapY,
         mapW: form.mapW,
@@ -630,9 +903,9 @@ export default function DirektoriBangunanMapView({
       id: duplicateMatch.id,
       kod: duplicateMatch.kod,
       nama: duplicateMatch.nama,
-      kampusZon: duplicateMatch.kampusZon,
       totalLokasi: duplicateMatch.totalLokasi,
     });
+    panFormKeAtas();
   };
 
   if (isLoading) {
@@ -681,13 +954,16 @@ export default function DirektoriBangunanMapView({
                 Peta Imej Kampus
               </span>
               <span className="text-[10px] font-mono text-slate-400">
-                {buildings.length} bangunan &bull; {markedCount} ditanda
+                {bangunanPeta.length} bangunan &bull; {markedCount} ditanda
+                {lokasiLuar.length > 0
+                  ? ` · ${lokasiLuarBerpin}/${lokasiLuar.length} pin lokasi luar bangunan`
+                  : ''}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
               {canManage
-                ? 'Pilih Pin atau Kotak, tanda pada imej peta, kemudian simpan nama, kod dan zon bangunan.'
-                : 'Paparan sahaja — pin bangunan ditetapkan oleh Pentadbir Sistem.'}
+                ? 'Pilih Pin/Kotak untuk bangunan, atau Tanda pin pada lokasi Luar Bangunan.'
+                : 'Paparan sahaja — pin bangunan & lokasi ditetapkan oleh Pentadbir Sistem.'}
             </p>
           </div>
         </div>
@@ -709,7 +985,11 @@ export default function DirektoriBangunanMapView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDrawMode('box')}
+                  onClick={() => {
+                    setDrawMode('box');
+                    setPinTarget(null);
+                    setPinDraft(null);
+                  }}
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer ${
                     drawMode === 'box' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'
                   }`}
@@ -733,12 +1013,12 @@ export default function DirektoriBangunanMapView({
 
           <button
             type="button"
-            onClick={loadBuildings}
-            disabled={isLoading}
+            onClick={() => loadBuildings()}
+            disabled={isRefreshing || isLoading}
             className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 transition cursor-pointer disabled:opacity-50"
             title="Muat semula senarai bangunan & peta"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
 
           <button
@@ -787,6 +1067,10 @@ export default function DirektoriBangunanMapView({
                 <span className="w-3 h-3 rounded-sm border-2 border-amber-400 bg-amber-400/20" />
                 <span className="text-slate-200">Kotak bangunan</span>
               </div>
+              <div className="flex items-center gap-2">
+                <MapPin className="w-3.5 h-3.5 text-indigo-400" />
+                <span className="text-slate-200">Pin lokasi Luar Bangunan</span>
+              </div>
             </div>
 
             {canManage && (
@@ -795,7 +1079,9 @@ export default function DirektoriBangunanMapView({
                 <span>
                   {drawMode === 'box'
                     ? 'Seret pada imej untuk lukis kotak bangunan'
-                    : 'Klik imej peta untuk letak pin'}
+                    : pinTarget
+                      ? 'Klik imej peta untuk letak pin lokasi'
+                      : 'Klik imej peta untuk letak pin'}
                 </span>
               </div>
             )}
@@ -811,13 +1097,118 @@ export default function DirektoriBangunanMapView({
                 type="text"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Cari nama, kod atau zon bangunan…"
+                placeholder="Cari nama atau kod bangunan…"
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
               />
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          {lokasiLuar.length > 0 && (
+            <div className="mx-2.5 mt-2 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-2 text-[10px] text-indigo-100 space-y-1.5">
+              <div className="flex items-center justify-between font-bold">
+                <span>Luar Bangunan (KAW)</span>
+                <span className="font-mono text-indigo-300">
+                  {lokasiLuarBerpin}/{lokasiLuar.length} dipin
+                </span>
+              </div>
+              <p className="text-indigo-200/80 leading-snug">
+                Tiada bangunan — tandakan <strong>pin lokasi</strong> terus pada imej peta.
+              </p>
+              <div className="space-y-1">
+                {lokasiLuar.map((location) => {
+                  const dipin = hasMapPos(location);
+                  return (
+                    <div
+                      key={location.id}
+                      className="flex items-center justify-between gap-2 bg-slate-900/60 border border-indigo-400/20 rounded-lg px-2 py-1"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">{location.nama}</div>
+                        <div className="font-mono text-indigo-300 truncate">{location.kodRuang}</div>
+                      </div>
+                      {canManage ? (
+                        <button
+                          type="button"
+                          onClick={() => startPinLocation(location)}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold border shrink-0 cursor-pointer transition ${
+                            dipin
+                              ? 'bg-indigo-500/20 text-indigo-100 border-indigo-400/40 hover:bg-indigo-400 hover:text-slate-950'
+                              : 'bg-indigo-500 text-white border-indigo-300 hover:bg-indigo-400'
+                          }`}
+                          title={dipin ? 'Ubah pin lokasi' : 'Letak pin lokasi pada peta'}
+                        >
+                          {dipin ? 'Ubah pin' : 'Tanda pin'}
+                        </button>
+                      ) : (
+                        <span
+                          className={`shrink-0 font-mono ${dipin ? 'text-emerald-300' : 'text-slate-400'}`}
+                        >
+                          {dipin ? 'Dipin' : 'Belum dipin'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div ref={listScrollRef} className="flex-1 overflow-y-auto">
+            {pinTarget && (
+              <div className="p-3 border-b border-indigo-800/60 bg-indigo-950/40 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 font-mono">
+                    Pin Lokasi Luar Bangunan
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancelPinLocation}
+                    className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                    title="Batal tanda pin"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="text-[11px]">
+                  <div className="font-bold text-white">{pinTarget.nama}</div>
+                  <div className="font-mono text-indigo-300">{pinTarget.kodRuang}</div>
+                </div>
+
+                <div className="text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                  {pinDraft
+                    ? `Pin pada ${pinDraft.x.toFixed(1)}% × ${pinDraft.y.toFixed(1)}%`
+                    : 'Belum ditanda — klik imej peta.'}
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={simpanPinLocation}
+                    disabled={isPinning || !pinDraft}
+                    className="flex-1 px-3 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isPinning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    Simpan Pin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelPinLocation}
+                    disabled={isPinning}
+                    className="px-2.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                </div>
+
+                {!pinDraft && (
+                  <p className="text-[10px] text-indigo-200/90 bg-slate-900 border border-indigo-400/40 rounded-lg px-2.5 py-1.5">
+                    Klik pada imej peta untuk meletakkan pin lokasi ini, kemudian tekan Simpan Pin.
+                  </p>
+                )}
+              </div>
+            )}
+
             {form && (
               <div className="p-3 border-b border-slate-800 bg-slate-950/70 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -847,12 +1238,20 @@ export default function DirektoriBangunanMapView({
                       type="button"
                       onClick={redrawShape}
                       className="text-amber-300 hover:text-amber-200 font-bold"
-                      title="Tanda semula pada peta"
+                      title="Kosongkan tanda sedia ada, kemudian tandakan semula pada imej peta"
                     >
-                      Tanda semula
+                      Tanda semula pada peta
                     </button>
                   )}
                 </div>
+
+                {canManage && form.mapX === null && (
+                  <p className="text-[10px] text-amber-300/90 bg-slate-900 border border-amber-400/40 rounded-lg px-2.5 py-1.5">
+                    {drawMode === 'box'
+                      ? 'Seret pada imej peta untuk melukis kotak bangunan ini.'
+                      : 'Klik pada imej peta untuk meletakkan pin bangunan ini.'}
+                  </p>
+                )}
 
                 <div className="space-y-2">
                   <div>
@@ -873,7 +1272,7 @@ export default function DirektoriBangunanMapView({
                     <div className="rounded-lg border border-amber-400/60 bg-amber-400/10 p-2 text-[10px] text-amber-200 space-y-1.5">
                       <p>
                         Bangunan <strong>{duplicateMatch.nama}</strong> sudah wujud
-                        {duplicateMatch.totalLokasi > 0 ? ` (${duplicateMatch.totalLokasi} ruang)` : ''}
+                        {duplicateMatch.totalLokasi > 0 ? ` (${duplicateMatch.totalLokasi} lokasi)` : ''}
                         . Tanda pin/kotak pada rekod itu — jangan cipta pendua.
                       </p>
                       <button
@@ -886,33 +1285,18 @@ export default function DirektoriBangunanMapView({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">
-                        Kod (auto jika kosong)
-                      </label>
-                      <input
-                        type="text"
-                        value={form.kod}
-                        readOnly={!canManage}
-                        onChange={(event) => setForm({ ...form, kod: event.target.value.toUpperCase() })}
-                        placeholder="BLOK-E"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500 font-mono focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">
-                        Zon Kampus
-                      </label>
-                      <input
-                        type="text"
-                        value={form.kampusZon}
-                        readOnly={!canManage}
-                        onChange={(event) => setForm({ ...form, kampusZon: event.target.value })}
-                        placeholder="Zon Akademik"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">
+                      Kod (auto jika kosong)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.kod}
+                      readOnly={!canManage}
+                      onChange={(event) => setForm({ ...form, kod: event.target.value.toUpperCase() })}
+                      placeholder="BLOK-E"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500 font-mono focus:outline-none focus:border-amber-400"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
@@ -921,10 +1305,46 @@ export default function DirektoriBangunanMapView({
                         ? 'Peta: —'
                         : `Peta: ${form.mapX.toFixed(1)}%, ${form.mapY?.toFixed(1)}%`}
                     </span>
-                    {typeof form.totalLokasi === 'number' && (
-                      <span className="text-amber-300">{form.totalLokasi} ruang</span>
+                    {form.id && selectedBuilding ? (
+                      <span className="text-amber-300">{selectedBuilding.totalLokasi} lokasi</span>
+                    ) : (
+                      typeof form.totalLokasi === 'number' && (
+                        <span className="text-amber-300">{form.totalLokasi} lokasi</span>
+                      )
                     )}
                   </div>
+
+                  {form.id && selectedBuilding && unmatchedRooms.length > 0 && (
+                    <div className="rounded-lg border border-amber-400/60 bg-amber-400/10 p-2 text-[10px] text-amber-100 space-y-1.5">
+                      <p>
+                        <strong>{unmatchedRooms.length} lokasi</strong> menggunakan kod/nama bangunan
+                        ini tetapi masih terpaut pada bangunan lain — pin ini tidak akan memaparkan
+                        lokasi tersebut di Peta Visual Interaktif.
+                      </p>
+                      <p className="font-mono text-[9px] text-amber-300/90 break-words">
+                        {unmatchedRooms
+                          .slice(0, 4)
+                          .map((room) => room.kodRuang)
+                          .join(' • ')}
+                        {unmatchedRooms.length > 4 ? ` • +${unmatchedRooms.length - 4} lagi` : ''}
+                      </p>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={handleAttachRooms}
+                          disabled={isAttaching}
+                          className="px-2 py-1 rounded-md bg-amber-400 text-slate-950 font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                        >
+                          {isAttaching ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <MapPin className="w-3 h-3" />
+                          )}
+                          <span>Pautkan {unmatchedRooms.length} lokasi ke bangunan ini</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {canManage ? (
                     <div className="flex flex-wrap gap-2 pt-0.5">
@@ -947,7 +1367,7 @@ export default function DirektoriBangunanMapView({
                           onClick={handleDelete}
                           disabled={isSaving}
                           className="px-2.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          title="Padam bangunan (jika tiada ruang berdaftar)"
+                          title="Padam bangunan (jika tiada lokasi berdaftar)"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -998,7 +1418,7 @@ export default function DirektoriBangunanMapView({
                   }`}
                   title="Semua bangunan berdaftar"
                 >
-                  Semua ({buildings.length})
+                  Semua ({bangunanPeta.length})
                 </button>
               </div>
 
@@ -1014,7 +1434,7 @@ export default function DirektoriBangunanMapView({
                       ? 'Belum ada bangunan ditanda pada peta.'
                       : 'Tiada bangunan sepadan.'}
                   </p>
-                  {canManage && buildings.length === 0 && (
+                  {canManage && bangunanPeta.length === 0 && (
                     <p className="text-slate-500">
                       Klik &ldquo;Tanda Bangunan Baru&rdquo;, kemudian tanda pada peta.
                     </p>
@@ -1025,11 +1445,13 @@ export default function DirektoriBangunanMapView({
                   {filteredBuildings.map((building) => {
                     const marked = hasMapPos(building);
                     const isSelected = selectedId === building.id;
+                    const tersasar = tersasarMengikutBangunan.get(building.id) ?? 0;
                     return (
                       <button
                         key={building.id}
                         type="button"
                         onClick={() => selectBuilding(building)}
+                        title="Klik untuk kemas kini nama/kod dan tandakan semula pada peta"
                         className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer ${
                           isSelected
                             ? 'bg-amber-400/10 border-amber-400/60'
@@ -1040,7 +1462,7 @@ export default function DirektoriBangunanMapView({
                           <div className="min-w-0">
                             <p className="text-[11px] font-bold text-slate-100 truncate">{building.nama}</p>
                             <p className="text-[10px] text-slate-400 font-mono truncate">
-                              {building.kod} &bull; {building.kampusZon}
+                              {building.kod}
                             </p>
                           </div>
                           {isSelected ? (
@@ -1053,11 +1475,19 @@ export default function DirektoriBangunanMapView({
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px]">
                           <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                            {building.totalLokasi} ruang
+                            {building.totalLokasi} lokasi
                           </span>
                           <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
                             {building.totalAset} aset
                           </span>
+                          {tersasar > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-bold"
+                              title="Lokasi berkod/nama bangunan ini masih terpaut pada bangunan lain"
+                            >
+                              {tersasar} lokasi terpaut lain
+                            </span>
+                          )}
                           {marked ? (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />

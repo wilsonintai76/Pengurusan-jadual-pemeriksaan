@@ -9,10 +9,10 @@ export default function PbacMatrixModal({ onClose }: PbacMatrixModalProps) {
   const policies = [
     {
       id: 'POL_CONFLICT_CUSTODIAN_GUARD',
-      name: 'Halangan Pegawai Penjaga Ruang (Room Custodian Conflict Guard)',
+      name: 'Halangan Pegawai Penjaga Lokasi (Room Custodian Conflict Guard)',
       pekeliling: '1PP AM 2.4 Bab C (Para 38b)',
       enforcement: 'DENY secara mutlak jika nama pegawai pemeriksa sepadan dengan pegawai penjaga bilik/makmal.',
-      rationale: 'Mengelakkan pegawai daripada memeriksa atau menyembunyikan kerosakan aset dalam ruang jagaan sendiri.',
+      rationale: 'Mengelakkan pegawai daripada memeriksa atau menyembunyikan kerosakan aset dalam lokasi jagaan sendiri.',
       level: 'Mandatori / Halangan Keras',
     },
     {

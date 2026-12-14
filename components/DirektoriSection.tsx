@@ -34,8 +34,8 @@ const adaLantikan = (user: UserSession, roleId: string) =>
   (user.roles ?? []).some((r) => r.roleId === roleId);
 
 /**
- * Ruang yang diselia pegawai — diterbitkan daripada lantikan PENYELIA_LOKASI dan penjaga
- * ruang KEW.PA-7, iaitu sumber yang sama dengan Direktori Lokasi. Tiada medan teks bebas.
+ * Lokasi yang diselia pegawai — diterbitkan daripada lantikan PENYELIA_LOKASI dan penjaga
+ * lokasi KEW.PA-7, iaitu sumber yang sama dengan Direktori Lokasi. Tiada medan teks bebas.
  */
 const ringkasLokasiDiselia = (user: UserSession): string =>
   (user.lokasiDiselia ?? []).map((lokasi) => `${lokasi.kodRuang} ${lokasi.nama}`).join('; ');
@@ -125,8 +125,8 @@ export default function DirektoriSection({
   const [ppMula, setPpMula] = useState(hariIni());
   const [ppTamat, setPpTamat] = useState('');
   /**
-   * Ruang bagi peranan ber-skop LOCATION (PENYELIA_LOKASI, PEMANTAU) — satu pegawai
-   * boleh memegang berbilang ruang (cth. penyelia kolej kediaman: 300+ ruang).
+   * Lokasi bagi peranan ber-skop LOCATION (PENYELIA_LOKASI, PEMANTAU) — satu pegawai
+   * boleh memegang berbilang lokasi (cth. penyelia kolej kediaman: 300+ lokasi).
    */
   const [lokasiPeranan, setLokasiPeranan] = useState<Record<string, string[]>>({});
   const [ralatPeranan, setRalatPeranan] = useState('');
@@ -180,7 +180,7 @@ export default function DirektoriSection({
 
   const [formError, setFormError] = useState('');
 
-  /** Ruang untuk pemilih peranan — jabatan pegawai diutamakan, seluruh direktori kekal boleh dicari. */
+  /** Lokasi untuk pemilih peranan — jabatan pegawai diutamakan, seluruh direktori kekal boleh dicari. */
   const lokasiUntukPeranan = useMemo(() => {
     const senarai = locations ?? [];
     const dept = formData.dept;
@@ -262,7 +262,7 @@ export default function DirektoriSection({
     );
     const lokasiTiada = perananLokasi.find((opsi) => (lokasiPeranan[opsi.id] ?? []).length === 0);
     if (lokasiTiada) {
-      setRalatPeranan(`Sila pilih sekurang-kurangnya satu ruang bagi ${lokasiTiada.ringkas}.`);
+      setRalatPeranan(`Sila pilih sekurang-kurangnya satu lokasi bagi ${lokasiTiada.ringkas}.`);
       return false;
     }
 
@@ -493,7 +493,7 @@ export default function DirektoriSection({
       (opsi) => opsi.scope === 'LOCATION' && perananTanda[opsi.id]
     ).find((opsi) => (lokasiPeranan[opsi.id] ?? []).length === 0);
     if (lokasiTiada) {
-      setRalatPeranan(`Sila pilih sekurang-kurangnya satu ruang bagi ${lokasiTiada.ringkas}.`);
+      setRalatPeranan(`Sila pilih sekurang-kurangnya satu lokasi bagi ${lokasiTiada.ringkas}.`);
       setTabDialog('peranan');
       return;
     }
@@ -655,7 +655,7 @@ export default function DirektoriSection({
 
   /**
    * Panel penandaan peranan (checkbox) — dikongsi oleh dialog daftar & kemaskini.
-   * Skop ditetapkan automatik mengikut polisi; Pemeriksa perlu tarikh, PL perlu ruang.
+   * Skop ditetapkan automatik mengikut polisi; Pemeriksa perlu tarikh, PL perlu lokasi.
    */
   const renderPerananTanda = () => (
     <PerananLantikanPanel

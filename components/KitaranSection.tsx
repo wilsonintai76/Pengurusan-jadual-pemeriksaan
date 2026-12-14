@@ -839,7 +839,7 @@ export default function KitaranSection({
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
                           <tr>
-                            <th className="px-4 py-2 font-bold">Ruang</th>
+                            <th className="px-4 py-2 font-bold">Lokasi</th>
                             <th className="px-4 py-2 font-bold">Slot</th>
                             <th className="px-4 py-2 font-bold">Pemeriksa</th>
                             <th className="px-4 py-2 font-bold">Status</th>

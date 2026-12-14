@@ -7,18 +7,36 @@ interface Kewpa7ReviewNoticesProps {
   onSemakanDisahkan: (disahkan: boolean) => void;
   matchedLocation: { id: string; kodRuang: string; nama: string; jabatan?: string } | null;
   extractDiagnostic: { missing: string[]; preview: string } | null;
+  asetDiabaikan?: { jumlah: number; contoh: string[] } | null;
 }
 
-/** Makluman semakan kualiti, ruang sedia ada dan diagnostik pengekstrakan. */
+/** Makluman semakan kualiti, lokasi sedia ada dan diagnostik pengekstrakan. */
 export default function Kewpa7ReviewNotices({
   semakan,
   semakanDisahkan,
   onSemakanDisahkan,
   matchedLocation,
   extractDiagnostic,
+  asetDiabaikan,
 }: Kewpa7ReviewNoticesProps) {
   return (
     <>
+      {asetDiabaikan && asetDiabaikan.jumlah > 0 && (
+        <div className="bg-slate-100 border border-slate-300 p-3 rounded-xl text-[11px] text-slate-800 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+          <span>
+            <strong>{asetDiabaikan.jumlah} baris aset diabaikan</strong> kerana No. Siri Pendaftaran
+            bukan format POLIKU <code>KPT/PKS/H|I|R</code> (mungkin label model/jenama)
+            {asetDiabaikan.contoh.length > 0 ? (
+              <>
+                : <span className="font-mono">{asetDiabaikan.contoh.join(', ')}</span>
+              </>
+            ) : null}
+            . Hanya aset berdaftar <code>KPT/PKS/H|I|R</code> disimpan.
+          </span>
+        </div>
+      )}
+
       {semakan && semakan.status !== 'yakin' && (
         <div
           className={`p-3.5 rounded-xl text-xs space-y-2 border ${
@@ -81,11 +99,11 @@ export default function Kewpa7ReviewNotices({
           <div className="flex items-start gap-2">
             <RefreshCw className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
             <span>
-              <strong>Ruang ini sudah wujud:</strong> {matchedLocation.nama} ({matchedLocation.kodRuang}).
-              Menyimpan akan <strong>menyelaraskan</strong> data ruang ini dengan KEW.PA-7 baharu:
+              <strong>Lokasi ini sudah wujud:</strong> {matchedLocation.nama} ({matchedLocation.kodRuang}).
+              Menyimpan akan <strong>menyelaraskan</strong> data lokasi ini dengan KEW.PA-7 baharu:
               aset yang sama dikekalkan, aset baharu ditambah, aset yang berubah dikemas kini dan
               aset yang tiada dalam borang dipadam — ringkasan perubahan dipaparkan selepas simpan.
-              Penyelia ruang turut diselaraskan (nama yang sama tidak didaftar semula).
+              Penyelia lokasi turut diselaraskan (nama yang sama tidak didaftar semula).
             </span>
           </div>
         </div>

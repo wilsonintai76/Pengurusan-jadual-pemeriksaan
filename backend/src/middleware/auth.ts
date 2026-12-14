@@ -1,6 +1,13 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { Bindings } from '../types';
-import { getSecret, verifyToken, type AuthUser } from '../lib/auth';
+import {
+  ACTIVITY_REFRESH_SECONDS,
+  IDLE_TIMEOUT_MS,
+  getSecret,
+  parseDbTimestamp,
+  verifyToken,
+  type AuthUser,
+} from '../lib/auth';
 import { primaryRoleSql } from '../lib/roles';
 
 export interface AuthVariables {
@@ -13,7 +20,9 @@ export type AppEnv = { Bindings: Bindings; Variables: AuthVariables };
 const OFFICER_QUERY = `
   SELECT id, nama, emel,
          COALESCE(${primaryRoleSql('officers.id')}, '') AS role,
-         department_id AS dept
+         department_id AS dept,
+         current_session_id AS sessionId,
+         last_active_at AS lastActiveAt
   FROM officers
   WHERE id = ?
   LIMIT 1
@@ -73,7 +82,62 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     );
   }
 
-  c.set('auth', officer);
+  // Sesi tunggal: token hanya sah selagi `sid` sepadan dengan sesi aktif pegawai.
+  if (!payload.sid) {
+    return c.json(
+      {
+        success: false,
+        code: 'SESSION_EXPIRED',
+        message: 'Sesi telah tamat. Sila log masuk semula.',
+      },
+      401
+    );
+  }
+  if (!officer.sessionId || officer.sessionId !== payload.sid) {
+    return c.json(
+      {
+        success: false,
+        code: 'SESSION_REVOKED',
+        message:
+          'Sesi ini telah ditamatkan kerana akaun anda log masuk pada peranti lain. Sila log masuk semula di sini jika perlu.',
+      },
+      401
+    );
+  }
+
+  // Had melahu: tiada aktiviti > 30 minit → sesi ditamatkan.
+  const lastActive = parseDbTimestamp(officer.lastActiveAt);
+  if (lastActive !== null && Date.now() - lastActive > IDLE_TIMEOUT_MS) {
+    await c.env.DB.prepare(
+      'UPDATE officers SET current_session_id = NULL WHERE id = ? AND current_session_id = ?'
+    )
+      .bind(officer.id, payload.sid)
+      .run();
+    return c.json(
+      {
+        success: false,
+        code: 'SESSION_IDLE',
+        message: 'Sesi tamat kerana tiada aktiviti selama 30 minit. Sila log masuk semula.',
+      },
+      401
+    );
+  }
+
+  c.set('auth', { ...officer, sessionId: payload.sid });
+
+  // Kemas kini aktiviti terakhir (maksimum sekali seminit) untuk had melahu.
+  const refreshActivity = c.env.DB.prepare(
+    `UPDATE officers SET last_active_at = datetime('now')
+      WHERE id = ? AND (last_active_at IS NULL OR last_active_at < datetime('now', ?))`
+  )
+    .bind(officer.id, `-${ACTIVITY_REFRESH_SECONDS} seconds`)
+    .run();
+  try {
+    c.executionCtx.waitUntil(refreshActivity);
+  } catch {
+    await refreshActivity;
+  }
+
   await next();
 };
 

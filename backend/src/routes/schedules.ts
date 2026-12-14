@@ -1,4 +1,4 @@
-﻿import { Hono } from 'hono';
+import { Hono } from 'hono';
 import {
   ensureOfficerId,
   ensureSessionId,
@@ -72,6 +72,95 @@ export const schedulesRoute = new Hono<AppEnv>()
       });
     } catch (e: any) {
       return c.json({ success: false, message: 'Ralat mendapatkan jadual: ' + e.message }, 500);
+    }
+  })
+
+  // 1a. SEMUA ASET BAGI SATU JADUAL — jadual kumpulan aras menggabungkan
+  // semua bilik dalam bangunan + aras (bukan bilik wakil sahaja).
+  .get('/:id/assets', async (c) => {
+    const id = c.req.param('id');
+
+    try {
+      const schedule = await c.env.DB.prepare(
+        `SELECT s.id,
+                s.location_id AS locationId,
+                s.aras AS aras,
+                CASE WHEN s.aras IS NULL OR s.aras = '' THEN loc.nama
+                     ELSE COALESCE(loc.kumpulan_nama, loc.nama || ' – ' || s.aras)
+                END AS lokasi,
+                loc.kod_ruang AS kodRuang,
+                (SELECT COUNT(*) FROM locations lg
+                  WHERE lg.kumpulan_aras = s.aras AND s.aras <> '') AS bilBilik
+           FROM inspection_schedules s
+           JOIN locations loc ON loc.id = s.location_id
+          WHERE s.id = ?
+          LIMIT 1`
+      )
+        .bind(id)
+        .first<{
+          id: string;
+          locationId: string;
+          aras: string | null;
+          lokasi: string;
+          kodRuang: string;
+          bilBilik: number;
+        }>();
+
+      if (!schedule) {
+        return c.json({ success: false, message: 'Jadual tidak dijumpai' }, 404);
+      }
+      const kumpulan = (schedule.aras ?? '').trim();
+      const { results } = kumpulan
+        ? await c.env.DB.prepare(
+            `SELECT a.no_siri_pendaftaran AS noSiriPendaftaran, a.keterangan,
+                    a.status_fizikal AS statusFizikal,
+                    l.kod_ruang AS kodRuang, l.nama AS namaLokasi
+               FROM assets a
+               JOIN locations l ON l.id = a.location_id
+              WHERE l.kumpulan_aras = ?
+              ORDER BY l.kod_ruang ASC, a.no_siri_pendaftaran ASC`
+          )
+            .bind(kumpulan)
+            .all<{
+              noSiriPendaftaran: string;
+              keterangan: string;
+              statusFizikal: string;
+              kodRuang: string;
+              namaLokasi: string;
+            }>()
+        : await c.env.DB.prepare(
+            `SELECT a.no_siri_pendaftaran AS noSiriPendaftaran, a.keterangan,
+                    a.status_fizikal AS statusFizikal,
+                    l.kod_ruang AS kodRuang, l.nama AS namaLokasi
+               FROM assets a
+               JOIN locations l ON l.id = a.location_id
+              WHERE a.location_id = ?
+              ORDER BY a.no_siri_pendaftaran ASC`
+          )
+            .bind(schedule.locationId)
+            .all<{
+              noSiriPendaftaran: string;
+              keterangan: string;
+              statusFizikal: string;
+              kodRuang: string;
+              namaLokasi: string;
+            }>();
+
+      return c.json({
+        success: true,
+        location: {
+          id: schedule.locationId,
+          kodRuang: schedule.kodRuang,
+          nama: schedule.lokasi,
+        },
+        group: kumpulan
+          ? { kunci: kumpulan, nama: schedule.lokasi, bilik: Number(schedule.bilBilik) || 0 }
+          : null,
+        total: (results ?? []).length,
+        data: results ?? [],
+      });
+    } catch (e: any) {
+      return c.json({ success: false, message: 'Gagal mendapatkan aset jadual: ' + e.message }, 500);
     }
   })
 
@@ -246,7 +335,7 @@ export const schedulesRoute = new Hono<AppEnv>()
       const siri = Number(body.siri);
 
       if (!lokasiRef) {
-        return c.json({ success: false, code: 'INVALID_INPUT', message: 'Sila pilih lokasi ruang.' }, 400);
+        return c.json({ success: false, code: 'INVALID_INPUT', message: 'Sila pilih lokasi.' }, 400);
       }
       if (!Number.isInteger(siri) || siri < 1 || siri > 3) {
         return c.json(
@@ -269,7 +358,7 @@ export const schedulesRoute = new Hono<AppEnv>()
           {
             success: false,
             code: 'UNKNOWN_LOCATION',
-            message: `Lokasi '${lokasiRef}' tidak dijumpai dalam direktori ruang.`,
+            message: `Lokasi '${lokasiRef}' tidak dijumpai dalam direktori lokasi.`,
           },
           400
         );
@@ -287,7 +376,7 @@ export const schedulesRoute = new Hono<AppEnv>()
           decision: 'DENY',
           policyId: 'POL_DEPARTMENT_SCOPE',
           resourceId: location.id,
-          notes: 'Cubaan menjadualkan ruang di luar jabatan/unit sendiri.',
+          notes: 'Cubaan menjadualkan lokasi di luar jabatan/unit sendiri.',
           reason: 'DEPARTMENT_FORBIDDEN',
         });
 
@@ -295,7 +384,7 @@ export const schedulesRoute = new Hono<AppEnv>()
           {
             success: false,
             code: 'DEPARTMENT_FORBIDDEN',
-            message: 'Akses ditolak: anda hanya boleh mendaftar jadual bagi ruang jabatan/unit anda sendiri.',
+            message: 'Akses ditolak: anda hanya boleh mendaftar jadual bagi lokasi jabatan/unit anda sendiri.',
           },
           403
         );
@@ -328,7 +417,7 @@ export const schedulesRoute = new Hono<AppEnv>()
           {
             success: false,
             code: 'ALREADY_SCHEDULED',
-            message: `Ruang ${location.nama} sudah dijadualkan dalam Siri ${existing.siri} (${existing.kod}). Setiap ruang diperiksa sekali sahaja setiap sesi.`,
+            message: `Lokasi ${location.nama} sudah dijadualkan dalam Siri ${existing.siri} (${existing.kod}). Setiap lokasi diperiksa sekali sahaja setiap sesi.`,
             data: existing,
           },
           409
@@ -521,7 +610,7 @@ export const schedulesRoute = new Hono<AppEnv>()
           success: false,
           code: duplicate ? 'ALREADY_SCHEDULED' : 'CREATE_FAILED',
           message: duplicate
-            ? 'Ruang ini sudah mempunyai jadual dalam sesi semasa.'
+            ? 'Lokasi ini sudah mempunyai jadual dalam sesi semasa.'
             : e.message,
         },
         duplicate ? 409 : 500
@@ -583,7 +672,7 @@ export const schedulesRoute = new Hono<AppEnv>()
                 success: false,
                 code: 'DATE_FORBIDDEN',
                 message:
-                  'Akses ditolak: hanya Penyelia Lokasi bagi ruang ini (atau Pentadbir Sistem) boleh menetapkan tarikh pemeriksaan.',
+                  'Akses ditolak: hanya Penyelia Lokasi bagi lokasi ini (atau Pentadbir Sistem) boleh menetapkan tarikh pemeriksaan.',
               },
               403
             );

@@ -14,7 +14,7 @@ describe('normalisasiKodLokasi', () => {
     );
   });
 
-  it('mengekalkan kod kawasan (KAW) tiga segmen — tiada blok/aras', () => {
+  it('mengekalkan kod tempat (KAW) tiga segmen — tiada blok/aras', () => {
     expect(normalisasiKodLokasi('130101 / KAW / 01')).toBe('130101 / KAW / 01');
     expect(normalisasiKodLokasi('130101/KAW/JSKK')).toBe('130101 / KAW / JSKK');
     expect(normalisasiKodLokasi('130101 / KAW / RUMAH PENGARAH')).toBe(

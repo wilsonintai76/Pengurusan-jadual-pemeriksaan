@@ -180,6 +180,75 @@ if (!frontendOnly) {
       );
     }
 
+    // Sesi tunggal + had melahu pegawai (log masuk pada satu peranti sahaja).
+    const sesiPegawaiColumns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(officers)"',
+      { capture: true }
+    );
+    if (!/"name"\s*:\s*"current_session_id"/.test(sesiPegawaiColumns)) {
+      console.log('\u25b8 Migrasi: sesi tunggal & had melahu pegawai\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-sesi-tunggal-pegawai.sql'
+      );
+    }
+
+    // Buang aset yang No. Siri Pendaftaran bukan format KPT/PKS/H|I|R (label model/awalan lain).
+    const asetBukanKpt = run(
+      `npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM assets WHERE NOT (no_siri_pendaftaran LIKE 'KPT/PKS/H/%' OR no_siri_pendaftaran LIKE 'KPT/PKS/I/%' OR no_siri_pendaftaran LIKE 'KPT/PKS/R/%')"`,
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*0/.test(asetBukanKpt)) {
+      console.log('\u25b8 Migrasi: buang aset No. Siri bukan KPT/PKS/H|I|R\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-buang-aset-bukan-kpt.sql'
+      );
+    }
+
+    // Pin lokasi pada imej peta kampus (Luar Bangunan tiada pin bangunan).
+    const lokasiPinColumns = run(
+      'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(locations)"',
+      { capture: true }
+    );
+    if (!/"name"\s*:\s*"map_x"/.test(lokasiPinColumns)) {
+      console.log('\u25b8 Migrasi: pin lokasi pada imej peta kampus\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-pin-lokasi-peta.sql'
+      );
+    }
+
+    // Buang zon kampus (lokasi POLIKU berselerak; nama/kod + pin memadai).
+    if (/"name"\s*:\s*"kampus_zon"/.test(buildingColumns)) {
+      console.log('\u25b8 Migrasi: buang lajur zon kampus daripada bangunan\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-buang-zon-kampus.sql'
+      );
+    }
+
+    // Buang baki bangunan seed lama yang tidak mempunyai lokasi (dulu ditambah
+    // semula oleh schema.sql pada setiap deploy).
+    const seedBangunanKosong = run(
+      `npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM buildings WHERE id IN ('BLOK-E','BLOK-C','BLOK-B','BENGKEL-JKM','BLOK-D','BLOK-A','BGN-PENT','BGN-PSA','BGN-HEP','BGN-STOR') AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.building_id = buildings.id)"`,
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*0/.test(seedBangunanKosong)) {
+      console.log('\u25b8 Migrasi: buang bangunan seed kosong\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-buang-bangunan-seed-kosong.sql'
+      );
+    }
+
+    // Backfill kumpulan bilik asrama/kamsis (termasuk "Bilik 01" tanpa perkataan asrama).
+    const kumpulanTertinggal = run(
+      `npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "SELECT COUNT(*) AS n FROM locations l WHERE l.kumpulan_aras IS NULL AND (length(REPLACE(l.kod_ruang,' ','')) - length(REPLACE(REPLACE(l.kod_ruang,' ',''),'/',''))) = 4 AND l.building_id IN (SELECT l2.building_id FROM locations l2 WHERE LOWER(TRIM(l2.nama)) LIKE '%asrama%' OR LOWER(TRIM(l2.nama)) LIKE '%kamsis%' OR (LOWER(TRIM(l2.nama)) LIKE 'bilik %' AND SUBSTR(LTRIM(SUBSTR(LOWER(TRIM(l2.nama)), 6)), 1, 1) BETWEEN '0' AND '9'))"`,
+      { capture: true }
+    );
+    if (!/"n"\s*:\s*0/.test(kumpulanTertinggal)) {
+      console.log('\u25b8 Migrasi: kumpulan aras bilik asrama/kamsis\u2026');
+      run(
+        'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --file=backend/migrations/2026-12-14-kumpulan-aras-bilik-asrama.sql'
+      );
+    }
+
     // Laporan digital PP AM 2.4: penemuan elemen + tahap pematuhan bersama KEW.PA-11.
     const laporanColumns = run(
       'npx wrangler d1 execute poliku-aset-d1 --remote --config backend/wrangler.jsonc --json --command "PRAGMA table_info(inspection_reports)"',

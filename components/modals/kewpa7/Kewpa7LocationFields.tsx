@@ -13,7 +13,7 @@ interface Kewpa7LocationFieldsProps {
   children?: ReactNode;
 }
 
-/** Medan maklumat lokasi, kod ruang dan jabatan pemilik. */
+/** Medan maklumat lokasi, kod lokasi dan jabatan pemilik. */
 export default function Kewpa7LocationFields({
   departments,
   selectedDeptCode,
@@ -29,7 +29,7 @@ export default function Kewpa7LocationFields({
       <div className="flex items-center justify-between">
         <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
           <Building className="w-4 h-4 text-slate-700" />
-          <span>Maklumat Lokasi, Kod Ruang & Jabatan Pemilik</span>
+          <span>Maklumat Lokasi, Kod Lokasi & Jabatan Pemilik</span>
         </h4>
         <span className="text-[10px] text-slate-500 font-mono">1PP AM 2.4 &bull; KEW.PA-7</span>
       </div>

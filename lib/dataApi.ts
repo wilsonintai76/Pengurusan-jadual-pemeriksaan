@@ -131,11 +131,15 @@ async function apiFetchEnvelope<T>(
     },
   });
 
-  if (response.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  }
-
   const payload: any = await response.json().catch(() => null);
+
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(UNAUTHORIZED_EVENT, {
+        detail: { code: payload?.code, message: payload?.message },
+      })
+    );
+  }
 
   if (!response.ok || payload?.success === false) {
     throw new ApiError(
@@ -164,11 +168,15 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  if (response.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  }
-
   const payload: any = await response.json().catch(() => null);
+
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(UNAUTHORIZED_EVENT, {
+        detail: { code: payload?.code, message: payload?.message },
+      })
+    );
+  }
 
   if (!response.ok || payload?.success === false) {
     throw new ApiError(
@@ -406,7 +414,6 @@ export const dataApi = {
     create: (building: {
       kod?: string;
       nama: string;
-      kampusZon: string;
       mapX?: number;
       mapY?: number;
       mapW?: number;
@@ -421,7 +428,6 @@ export const dataApi = {
       changes: Partial<{
         kod: string;
         nama: string;
-        kampusZon: string;
         mapX: number | null;
         mapY: number | null;
         mapW: number | null;
@@ -434,6 +440,15 @@ export const dataApi = {
       }),
     remove: (id: string) =>
       apiFetch<null>(`/api/buildings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    /** Pautkan semula ruang (yang terpaut pada bangunan lain/pendua) kepada bangunan ini. */
+    assignRooms: (id: string, locationIds: string[]) =>
+      apiFetch<{ moved: number; building: BuildingInfo }>(
+        `/api/buildings/${encodeURIComponent(id)}/rooms`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ locationIds }),
+        }
+      ),
   },
 
   locations: {
@@ -463,6 +478,12 @@ export const dataApi = {
       }),
     remove: (id: string) =>
       apiFetch<null>(`/api/locations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    /** Tanda pin lokasi pada imej peta kampus (%, 0–100) — untuk Luar Bangunan. */
+    setPin: (id: string, mapX: number, mapY: number) =>
+      apiFetch<{ id: string; mapX: number; mapY: number }>(
+        `/api/locations/${encodeURIComponent(id)}/pin`,
+        { method: 'PUT', body: JSON.stringify({ mapX, mapY }) }
+      ),
     /** Senarai aset KEW.PA-7 bagi satu ruang (untuk CSV Daftar Pemeriksaan). */
     assets: (id: string) =>
       apiFetchEnvelope<Array<{ noSiriPendaftaran: string; keterangan: string; statusFizikal: string }>>(
@@ -474,13 +495,19 @@ export const dataApi = {
      * KEW.PA-7 dipadam.
      */
     replaceAssets: (id: string, assets: AssetPayload[]) =>
-      apiFetch<{ count: number; ditambah: number; dikemasKini: number; sama: number; dipadam: number }>(
-        `/api/locations/${encodeURIComponent(id)}/assets`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ assets }),
-        }
-      ),
+      apiFetch<{
+        count: number;
+        ditambah: number;
+        dikemasKini: number;
+        sama: number;
+        dipadam: number;
+        /** Baris yang diabaikan kerana No. Siri bukan format KPT/PKS/H|I|R. */
+        ditolak: number;
+        contohDitolak?: string[];
+      }>(`/api/locations/${encodeURIComponent(id)}/assets`, {
+        method: 'PUT',
+        body: JSON.stringify({ assets }),
+      }),
   },
 
   kewpa7: {
@@ -497,7 +524,19 @@ export const dataApi = {
     list: async () => {
       const rows = await apiFetch<InspectionSchedule[]>('/api/schedules');
       return rows;
-    },    create: async (schedule: Partial<InspectionSchedule>) => {
+    },
+    /** Aset bagi jadual — jadual kumpulan aras menggabungkan semua bilik. */
+    assets: (id: string) =>
+      apiFetch<
+        Array<{
+          noSiriPendaftaran: string;
+          keterangan: string;
+          statusFizikal: string;
+          kodRuang: string;
+          namaLokasi: string;
+        }>
+      >(`/api/schedules/${encodeURIComponent(id)}/assets`),
+    create: async (schedule: Partial<InspectionSchedule>) => {
       const row = await apiFetch<InspectionSchedule>('/api/schedules', {
         method: 'POST',
         body: JSON.stringify(schedule),
@@ -705,10 +744,14 @@ export const dataApi = {
         headers: { ...authHeaders() },
         body,
       });
-      if (response.status === 401 && typeof window !== 'undefined') {
-        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-      }
       const payload: any = await response.json().catch(() => null);
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(UNAUTHORIZED_EVENT, {
+            detail: { code: payload?.code, message: payload?.message },
+          })
+        );
+      }
       if (!response.ok || payload?.success === false) {
         throw new ApiError(
           payload?.message || `Ralat memuat naik peta (${response.status})`,

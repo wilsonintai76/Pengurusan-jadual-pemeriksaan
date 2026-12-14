@@ -34,7 +34,7 @@ export default function AuditLogSection({ logs }: AuditLogSectionProps) {
             POL_CONFLICT_CUSTODIAN_GUARD
           </span>
           <h4 className="font-bold text-xs text-slate-900">
-            Halangan Penjaga Ruang
+            Halangan Penjaga Lokasi
           </h4>
           <p className="text-[11px] text-slate-600 leading-relaxed">
             Menolak (DENY) cubaan pegawai memeriksa makmal jagaan sendiri berpandukan 1PP AM 2.4 Bab C.

@@ -54,7 +54,7 @@ export default function Kewpa7OfficerPanel({
       <p className="text-[11px] text-slate-500">
         Mengikut standard borang: <strong>(a) Disediakan oleh</strong> ialah{' '}
         <strong>KJ/KU</strong> (penyedia) dan <strong>(b) Disahkan oleh</strong> ialah{' '}
-        <strong>Penyelia Lokasi</strong> (penjaga ruang). Sistem hanya menyimpan blok{' '}
+        <strong>Penyelia Lokasi</strong> (penjaga lokasi). Sistem hanya menyimpan blok{' '}
         <strong>(b)</strong> sebagai Pegawai Bertanggungjawab — penyedia dipaparkan sebagai
         rujukan, jadi tiada nama perlu dipadam. Nama yang tiada dalam{' '}
         <strong>Direktori Pegawai</strong> akan didaftarkan automatik.
@@ -67,7 +67,7 @@ export default function Kewpa7OfficerPanel({
             .map((officer) => `${officer.nama}${officer.jawatan ? ` — ${officer.jawatan}` : ''}`)
             .join('; ')}
           <span className="mt-0.5 block text-[10px] text-slate-500">
-            Tidak disimpan sebagai penjaga ruang dan tidak memerlukan tindakan.
+            Tidak disimpan sebagai penjaga lokasi dan tidak memerlukan tindakan.
           </span>
         </div>
       )}
@@ -166,7 +166,7 @@ export default function Kewpa7OfficerPanel({
                   <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
                   <span>
                     {matched.name} memegang {matched.role || 'jawatan'} — akan dilantik sebagai{' '}
-                    <strong>Pemantau (PMT)</strong> bagi ruang ini apabila disimpan
+                    <strong>Pemantau (PMT)</strong> bagi lokasi ini apabila disimpan
                     (baca-sahaja, tiada kemaskini aset).
                   </span>
                 </p>
@@ -181,7 +181,7 @@ export default function Kewpa7OfficerPanel({
             <span>
               <strong>{pendingNewCount} pegawai baharu</strong> dikesan dalam KEW.PA-7 tetapi
               tiada dalam Direktori Pegawai. Mereka akan <strong>didaftarkan automatik</strong> ke
-              direktori dan dilantik sebagai <strong>Penyelia Lokasi (PL)</strong> bagi ruang ini
+              direktori dan dilantik sebagai <strong>Penyelia Lokasi (PL)</strong> bagi lokasi ini
               apabila anda menyimpan
               {canIssueAccounts
                 ? ' (nama pengguna & kata laluan sementara dijana).'

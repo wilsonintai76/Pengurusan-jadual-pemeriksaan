@@ -135,7 +135,13 @@ app.get('/api/asset-health', async (c) => {
  * Kata laluan sementara (dijana pentadbir) mesti ditukar sebelum apa-apa tindakan
  * lain dibenarkan — menghalang pegawai menggunakan portal tanpa menukar kredensial.
  */
-const PASSWORD_CHANGE_ALLOWED = new Set(['/api/auth/password', '/api/auth/me', '/api/auth/login']);
+const PASSWORD_CHANGE_ALLOWED = new Set([
+  '/api/auth/password',
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/heartbeat',
+]);
 
 app.use('/api/*', async (c, next) => {
   const method = c.req.method.toUpperCase();

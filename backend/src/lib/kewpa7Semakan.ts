@@ -1,3 +1,4 @@
+import { kodAsetSah } from './kodAset.ts';
 import { jenisKodLokasi, normalisasiKodLokasi, type JenisKodLokasi } from './kodLokasi.ts';
 import { KETERANGAN_LALAI, type Kewpa7Extracted } from './kewpa7Text.ts';
 
@@ -27,9 +28,6 @@ export interface HasilSemakan {
   jumlahAset: number;
   isu: IsuKewpa7[];
 }
-
-/** No. siri pendaftaran aset: sekurang-kurangnya tiga segmen, bermula dengan huruf. */
-const NO_SIRI_RE = /^[A-Z][A-Z0-9]*(?:\/[A-Z0-9.-]+){2,}$/;
 
 function tarikhSah(nilai: string): boolean {
   const padan = nilai.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -91,7 +89,7 @@ export function semakKewpa7(
       'KOD_LOKASI_TIDAK_SAH',
       'kuarantin',
       'kodLokasi',
-      `Kod lokasi "${kodMentah}" tidak mengikut bentuk 130101 / BGN / BLOK / ARAS / BILIK atau 130101 / KAW / KOD KAWASAN.`
+      `Kod lokasi "${kodMentah}" tidak mengikut bentuk 130101 / BGN / BLOK / ARAS / BILIK atau 130101 / KAW / KOD TEMPAT.`
     );
   } else if (kodBersih !== kodMentah) {
     tambah(
@@ -128,12 +126,12 @@ export function semakKewpa7(
       );
     }
 
-    if (!NO_SIRI_RE.test(noSiri)) {
+    if (!kodAsetSah(noSiri)) {
       tambah(
         'NO_SIRI_TIDAK_SAH',
         'semak',
         `${label}.noSiriPendaftaran`,
-        `No. Siri Pendaftaran "${noSiri}" tidak mengikut bentuk standard.`
+        `No. Siri Pendaftaran "${noSiri}" bukan format KPT/PKS/H|I|R. Ia mungkin label model, bukan nombor pendaftaran.`
       );
     } else {
       const kali = (kiraNoSiri.get(noSiri) ?? 0) + 1;

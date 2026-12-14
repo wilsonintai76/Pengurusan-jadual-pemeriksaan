@@ -557,10 +557,10 @@ export default function TetapanSection({
               />
               <div>
                 <strong className="text-slate-900 block">
-                  Kuatkuasakan Sekatan Penjaga Ruang (Anti-Conflict of Interest Guard)
+                  Kuatkuasakan Sekatan Penjaga Lokasi (Anti-Conflict of Interest Guard)
                 </strong>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Pegawai Penjaga Ruang dihalang keras daripada memeriksa bilik atau makmal di bawah jagaan sendiri.
+                  Pegawai Penjaga Lokasi dihalang keras daripada memeriksa bilik atau makmal di bawah jagaan sendiri.
                 </p>
               </div>
             </label>

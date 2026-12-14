@@ -13,8 +13,8 @@ export const PERANAN_BOLEH_DITANDA: PilihanPeranan[] = [
   { id: 'KETUA_JABATAN', label: 'Ketua Jabatan / Unit', ringkas: 'KJ/KU', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
   { id: 'KETUA_PROGRAM', label: 'Ketua Program', ringkas: 'KP', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
   { id: 'PEGAWAI_ASET', label: 'Pegawai Aset', ringkas: 'PA', scope: 'DEPARTMENT', nota: 'akses utama jabatan/unit' },
-  { id: 'PENOLONG_PEGAWAI_ASET', label: 'Penolong Pegawai Aset', ringkas: 'PPAJ/PPAU', scope: 'DEPARTMENT', nota: 'daftar pegawai & ruang jabatan' },
-  { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi', ringkas: 'PL', scope: 'LOCATION', nota: 'mengurus ruang — boleh pilih berbilang' },
+  { id: 'PENOLONG_PEGAWAI_ASET', label: 'Penolong Pegawai Aset', ringkas: 'PPAJ/PPAU', scope: 'DEPARTMENT', nota: 'daftar pegawai & lokasi jabatan' },
+  { id: 'PENYELIA_LOKASI', label: 'Penyelia Lokasi', ringkas: 'PL', scope: 'LOCATION', nota: 'mengurus lokasi — boleh pilih berbilang' },
   { id: 'PEMANTAU', label: 'Pemantau / Penyelia Lokasi', ringkas: 'PMT', scope: 'LOCATION', nota: 'atas nama (PIC KEW.PA-7) — baca-sahaja' },
   { id: 'PEMERIKSA', label: 'Pegawai Pemeriksa', ringkas: 'PP', scope: 'GLOBAL', nota: 'wajib tarikh lantikan' },
 ];

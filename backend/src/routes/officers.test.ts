@@ -44,7 +44,7 @@ function sediakan() {
   db.exec(SKEMA);
   db.exec(`
     INSERT OR IGNORE INTO departments (id, nama) VALUES ('UP','Unit Perpustakaan');
-    INSERT INTO buildings (id, kod, nama, kampus_zon) VALUES ('B-KAW','BGN-X-KAW','Luar Bangunan (KAW)','Zon Lain');
+    INSERT INTO buildings (id, kod, nama) VALUES ('B-KAW','BGN-X-KAW','Luar Bangunan (KAW)');
     INSERT INTO officers (id, nama, emel, gred, department_id) VALUES
       ('PEG-1','DYG SHARFINAZ BINTI ABG HASSAN','sharfinaz@poliku.edu.my','N29','UP'),
       ('PEG-2','EDDY BIN INDI','eddy@poliku.edu.my','N19','UP');

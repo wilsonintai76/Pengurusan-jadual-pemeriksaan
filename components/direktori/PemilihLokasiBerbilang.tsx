@@ -10,11 +10,11 @@ interface PemilihLokasiBerbilangProps {
 }
 
 /**
- * Pemilih ruang berbilang bagi peranan ber-skop LOCATION.
+ * Pemilih lokasi berbilang bagi peranan ber-skop LOCATION.
  *
- * Penyelia Lokasi boleh menyelia beratus ruang (cth. kolej kediaman), jadi satu
+ * Penyelia Lokasi boleh menyelia beratus lokasi (cth. kolej kediaman), jadi satu
  * dropdown tidak memadai: senarai ini menyimpan semua pilihan sedia ada dan hanya
- * menukar ruang yang ditanda pengguna.
+ * menukar lokasi yang ditanda pengguna.
  */
 export default function PemilihLokasiBerbilang({
   label,
@@ -42,7 +42,7 @@ export default function PemilihLokasiBerbilang({
       <div className="flex items-center justify-between gap-2">
         <label className="block text-[10px] font-bold text-cyan-900">{label}</label>
         <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800 border border-cyan-200">
-          {dipilih.length} ruang
+          {dipilih.length} lokasi
         </span>
       </div>
       <p className="text-[10px] text-cyan-800">{keterangan}</p>
@@ -50,13 +50,13 @@ export default function PemilihLokasiBerbilang({
         type="text"
         value={carian}
         onChange={(e) => setCarian(e.target.value)}
-        placeholder="Cari kod ruang / nama / jabatan…"
+        placeholder="Cari kod lokasi / nama / jabatan…"
         className="w-full rounded-lg border border-cyan-200 px-2 py-1.5 text-[11px] focus:outline-none"
       />
       <div className="max-h-40 overflow-y-auto rounded-lg border border-cyan-200 bg-white divide-y divide-slate-100">
         {dipapar.length === 0 && (
           <p className="px-2 py-2 text-[10px] font-semibold text-rose-600">
-            Tiada ruang sepadan — daftar ruang di Direktori Lokasi dahulu.
+            Tiada lokasi sepadan — daftar lokasi di Direktori Lokasi dahulu.
           </p>
         )}
         {dipapar.map((l) => (
@@ -83,7 +83,7 @@ export default function PemilihLokasiBerbilang({
       </div>
       {carian.trim() === '' && lokasi.length > dipapar.length && (
         <p className="text-[10px] text-slate-500">
-          Memaparkan {dipapar.length} daripada {lokasi.length} ruang — taip untuk mencari.
+          Memaparkan {dipapar.length} daripada {lokasi.length} lokasi — taip untuk mencari.
         </p>
       )}
     </div>

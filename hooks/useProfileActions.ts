@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { dataApi } from '@/lib/dataApi';
-import { clearSession, fetchAuthMeta, type AuthSession } from '@/lib/authClient';
+import { fetchAuthMeta, tamatkanSesi, type AuthSession } from '@/lib/authClient';
 import type { AppointmentSummary, RoleAssignment, UserSession } from '@/lib/types';
 
 /**
@@ -108,7 +108,7 @@ export function useProfileActions({
   };
 
   const handleLogout = () => {
-    clearSession();
+    tamatkanSesi();
     try {
       sessionStorage.removeItem('ejas_auth_user');
     } catch {

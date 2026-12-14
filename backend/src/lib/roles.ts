@@ -429,7 +429,7 @@ export async function assignDefaultRoleForOfficer(
       definition.kategori === 'JAWATAN'
         ? 'Jawatan hakiki pegawai (kekal sehingga ditukar)'
         : definition.scopeType === 'LOCATION'
-        ? 'Lantikan awal berperingkat jabatan (ruang belum ditetapkan)'
+        ? 'Lantikan awal berperingkat jabatan (lokasi belum ditetapkan)'
         : 'Lantikan awal semasa pendaftaran pegawai',
   });
 

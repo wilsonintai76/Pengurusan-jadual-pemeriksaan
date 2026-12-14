@@ -687,7 +687,7 @@ export default function HomeSection({
             Penyelarasan & Pendaftaran Jadual
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Penyelaras Aset Jabatan mendaftarkan makmal dan bengkel di bawah bidang kuasa masing-masing ke dalam takwim tahunan Inspect-Able lengkap dengan Pegawai Penjaga Ruang (*room custodian*).
+            Penyelaras Aset Jabatan mendaftarkan makmal dan bengkel di bawah bidang kuasa masing-masing ke dalam takwim tahunan Inspect-Able lengkap dengan Pegawai Penjaga Lokasi (*room custodian*).
           </p>
           <button
             onClick={onOpenEjas}
@@ -749,7 +749,7 @@ export default function HomeSection({
               Peringatan Integriti Tatacara Aset (1PP AM 2.4 Bab C)
             </h4>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Pegawai Penjaga Ruang (*room custodian*) dilarang keras memeriksa makmal/bengkel sendiri. Semua pemeriksaan fizikal wajib dilaksanakan 100% dan disahkan oleh sekurang-kurangnya dua (2) orang pegawai bertauliah dari luar jabatan pemilik ruang.
+              Pegawai Penjaga Lokasi (*room custodian*) dilarang keras memeriksa makmal/bengkel sendiri. Semua pemeriksaan fizikal wajib dilaksanakan 100% dan disahkan oleh sekurang-kurangnya dua (2) orang pegawai bertauliah dari luar jabatan pemilik lokasi.
             </p>
           </div>
         </div>

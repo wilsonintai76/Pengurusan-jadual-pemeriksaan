@@ -54,7 +54,7 @@ export default function CrossPairMatrix({ departments, officers }: CrossPairMatr
           </div>
           <p className="text-xs leading-relaxed text-slate-500">
             Di bawah ketetapan 1PP AM 2.4 Bab C, setiap jabatan digandingkan secara timbal balik (⇄) untuk
-            memeriksa ruang rakan silang. Pegawai Penjaga Ruang dihalang memeriksa ruang jagaan sendiri.
+            memeriksa lokasi rakan silang. Pegawai Penjaga Lokasi dihalang memeriksa lokasi jagaan sendiri.
           </p>
         </div>
 

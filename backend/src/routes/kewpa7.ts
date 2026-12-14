@@ -2,7 +2,45 @@ import { Hono } from 'hono';
 import { Bindings } from '../types';
 import { parseKewpa7Multi, parseKewpa7Text, KEWPA7_PARSER_VERSION, type Kewpa7Extracted } from '../lib/kewpa7Text';
 import { normalisasiKodLokasi } from '../lib/kodLokasi';
+import { kodAsetSah, normalisasiKodAset } from '../lib/kodAset';
 import { semakKewpa7 } from '../lib/kewpa7Semakan';
+
+interface AsetDiabaikan {
+  jumlah: number;
+  contoh: string[];
+}
+
+/**
+ * Buang baris aset yang No. Siri Pendaftaran bukan format POLIKU `KPT/PKS/H|I|R`.
+ * Label model/jenis (cth. `TV/SONY/BRAVIA`) tidak boleh disimpan sebagai aset.
+ * Baris tanpa No. Siri (cth. ditambah manual) dikekalkan untuk disemak manusia.
+ */
+function tapisAsetSah(rekod: Kewpa7Extracted): {
+  rekod: Kewpa7Extracted;
+  diabaikan: AsetDiabaikan;
+} {
+  const aset = Array.isArray(rekod?.senaraiAset) ? rekod.senaraiAset : [];
+  const sah: typeof aset = [];
+  const ditolak: string[] = [];
+
+  for (const baris of aset) {
+    const noSiri = normalisasiKodAset(baris?.noSiriPendaftaran);
+    if (noSiri && !kodAsetSah(noSiri)) {
+      ditolak.push(noSiri);
+      continue;
+    }
+    sah.push({
+      ...baris,
+      ...(noSiri ? { noSiriPendaftaran: noSiri } : {}),
+      bil: sah.length + 1,
+    });
+  }
+
+  return {
+    rekod: { ...rekod, senaraiAset: sah },
+    diabaikan: { jumlah: ditolak.length, contoh: ditolak.slice(0, 5) },
+  };
+}
 
 /** Ambil objek JSON pertama daripada output model (buang blok kod / teks tambahan). */
 function parseStructuredJson(raw: unknown): any | null {
@@ -128,8 +166,12 @@ Senaraikan pegawai (b) dahulu. Jika hanya satu blok ada, gunakan "sumber" yang b
 
 PERATURAN KOD LOKASI (salin tepat seperti tercetak, JANGAN tambah atau buang segmen):
 - Bangunan: 130101 / BGN / ALA / 01 / B01  (kod / BGN / blok / aras / bilik)
-- Luar bangunan: 130101 / KAW / 01       (kod / KAW / kod kawasan) — TIADA blok dan TIADA aras.
+- Luar bangunan: 130101 / KAW / 01       (kod / KAW / kod tempat) — TIADA blok dan TIADA aras.
 Jika borang tertulis KAW, kekalkan KAW. Jangan tukar KAW kepada BGN atau sebaliknya.
+
+PERATURAN NO. SIRI PENDAFTARAN: mesti bermula KPT/PKS/H, KPT/PKS/I atau KPT/PKS/R (cth. KPT/PKS/H/07/13).
+JANGAN jadikan jenama/model/spesifikasi (cth. TV/SONY/BRAVIA, TYPE/YORK/24000, MOUNTED/ACSON/AWM15GN)
+sebagai noSiriPendaftaran. Jika tiada no. siri pendaftaran, jangan cipta baris aset.
 
 Kandungan borang:
 ${extractedText.slice(0, 12000)}
@@ -146,9 +188,23 @@ ${extractedText.slice(0, 12000)}
       }
 
       // Kod lokasi daripada AI masih perlu disahkan: bentuk KAW/BGN sahaja diterima.
-      if (extractedData) {
-        extractedData.kodLokasi = normalisasiKodLokasi(extractedData.kodLokasi);
+      // Baris aset yang No. Siri bukan KPT/PKS/H|I|R dibuang sebelum dipaparkan/disimpan.
+      const diabaikanMengikutRekod = new WeakMap<object, AsetDiabaikan>();
+      const tapisRekod = (rekod: Kewpa7Extracted): Kewpa7Extracted => {
+        const denganKod = { ...rekod, kodLokasi: normalisasiKodLokasi(rekod.kodLokasi) };
+        const { rekod: bersih, diabaikan } = tapisAsetSah(denganKod);
+        diabaikanMengikutRekod.set(bersih, diabaikan);
+        return bersih;
+      };
+
+      if (lokasiSemua.length > 0) {
+        lokasiSemua = lokasiSemua.map(tapisRekod);
+        extractedData = lokasiSemua[0];
+      } else if (extractedData) {
+        extractedData = tapisRekod(extractedData as Kewpa7Extracted);
       }
+      const asetDiabaikan: AsetDiabaikan =
+        (extractedData && diabaikanMengikutRekod.get(extractedData)) || { jumlah: 0, contoh: [] };
 
       if (!extractedData) {
         return c.json(
@@ -249,6 +305,7 @@ ${extractedText.slice(0, 12000)}
                   matchedLocation: await padanLokasi(String(item.kodLokasi ?? '').trim()),
                   status: semakanItem.status,
                   issues: semakanItem.isu,
+                  asetDiabaikan: diabaikanMengikutRekod.get(item) ?? { jumlah: 0, contoh: [] },
                 };
               })
             )
@@ -265,6 +322,8 @@ ${extractedText.slice(0, 12000)}
         // Status & isu semakan — UI menyekat simpan bagi status `kuarantin`.
         status: semakan.status,
         issues: semakan.isu,
+        // Baris aset yang diabaikan kerana No. Siri bukan format KPT/PKS/H|I|R.
+        asetDiabaikan,
         parserVersion: KEWPA7_PARSER_VERSION,
         textPreview: missingFields.length ? extractedText.slice(0, 800) : undefined,
       });

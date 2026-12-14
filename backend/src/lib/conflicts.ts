@@ -83,11 +83,11 @@ export function detectConflictCodes(
 export function conflictMessage(code: ConflictCode): string {
   switch (code) {
     case 'SUPERVISOR_CONFLICT':
-      return 'Anda Penyelia Lokasi bagi ruang ini — pemeriksaan ruang sendiri tidak dibenarkan (1PP AM 2.4).';
+      return 'Anda Penyelia Lokasi bagi lokasi ini — pemeriksaan lokasi sendiri tidak dibenarkan (1PP AM 2.4).';
     case 'ASSET_OFFICER_CONFLICT':
       return 'Anda Penolong Pegawai Aset bagi jabatan pemilik aset ini — pemisahan tugas diperlukan.';
     case 'CUSTODIAN_CONFLICT':
-      return 'Anda pegawai penjaga (KEW.PA-7) bagi ruang ini.';
+      return 'Anda pegawai penjaga (KEW.PA-7) bagi lokasi ini.';
     case 'CROSS_DEPARTMENT_REQUIRED':
       return 'Mod timbal balik: pemeriksa mesti dari jabatan lain (bukan jabatan pemilik aset).';
   }

@@ -43,6 +43,23 @@ describe('buildAssetCsv', () => {
   it('menghasilkan tajuk sahaja apabila tiada aset', () => {
     expect(buildAssetCsv([])).toBe('Bil,No. Siri Pendaftaran,Keterangan Aset');
   });
+
+  it('menambah lajur Lokasi untuk jadual kumpulan aras', () => {
+    const csv = buildAssetCsv(
+      [
+        {
+          bil: 1,
+          lokasi: '130101 / BGN / ALA / 01 / B01 — Bilik 01',
+          noSiriPendaftaran: 'SIRI-1',
+          keterangan: 'Katil',
+        },
+      ],
+      { includeLokasi: true }
+    );
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toBe('Bil,Lokasi,No. Siri Pendaftaran,Keterangan Aset');
+    expect(lines[1]).toBe('1,130101 / BGN / ALA / 01 / B01 — Bilik 01,SIRI-1,Katil');
+  });
 });
 
 describe('assetCsvFileName', () => {

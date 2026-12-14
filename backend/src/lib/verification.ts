@@ -92,7 +92,7 @@ export async function evaluateVerification(
     .bind(context.locationId, officerId)
     .first<{ ok: number }>();
   if (custodian) {
-    deny('CUSTODIAN_OF_LOCATION', 'Anda penjaga ruang ini — pengesahan dapatan mesti dibuat pegawai lain.');
+    deny('CUSTODIAN_OF_LOCATION', 'Anda penjaga lokasi ini — pengesahan dapatan mesti dibuat pegawai lain.');
   }
 
   if (context.statusId !== 'SELESAI') {

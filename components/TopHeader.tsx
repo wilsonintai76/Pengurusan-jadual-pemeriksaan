@@ -25,7 +25,7 @@ const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
   lokasi: {
     title: 'Direktori Lokasi',
-    subtitle: 'Senarai Makmal, Bengkel, Bilik Kuliah & Ruang Aset POLIKU',
+    subtitle: 'Senarai Makmal, Bengkel, Bilik Kuliah & Lokasi Aset POLIKU',
   },
   jabatan: {
     title: 'Direktori Jabatan',
@@ -45,7 +45,7 @@ const TAB_TITLES: Record<string, { title: string; subtitle: string }> = {
   },
   audit: {
     title: 'Jejak Audit PBAC',
-    subtitle: 'Penguatkuasaan Dasar & Integriti Penjaga Ruang',
+    subtitle: 'Penguatkuasaan Dasar & Integriti Penjaga Lokasi',
   },
   tetapan: {
     title: 'Tetapan Sistem',

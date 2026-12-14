@@ -47,16 +47,22 @@ export default function EjasSection({
   const [filterMyTasksOnly, setFilterMyTasksOnly] = useState(false);
   const [downloadingCsvId, setDownloadingCsvId] = useState<string | null>(null);
 
-  /** CSV senarai aset ruang — membantu pemeriksa memilih aset untuk Daftar Pemeriksaan. */
+  /**
+   * CSV senarai aset — jadual biasa mengambil aset lokasi itu; jadual kumpulan
+   * aras asrama menggabungkan aset SEMUA bilik pada bangunan + aras tersebut.
+   */
   const handleDownloadAssetsCsv = async (item: InspectionSchedule) => {
-    if (!item.locationId || downloadingCsvId) return;
+    if (downloadingCsvId) return;
     setDownloadingCsvId(item.id);
 
     try {
-      const { data } = await dataApi.locations.assets(item.locationId);
+      const data = (await dataApi.schedules.assets(item.id)) ?? [];
+      const kumpulanAras = Boolean(item.aras);
+      const label = item.lokasi;
+
       if (!data.length) {
         onShowToast?.(
-          `Tiada aset berdaftar bagi ${item.lokasi}. Muat naik KEW.PA-7 di Direktori Lokasi dahulu.`,
+          `Tiada aset berdaftar bagi ${label}. Muat naik KEW.PA-7 di Direktori Lokasi dahulu.`,
           'info'
         );
         return;
@@ -67,10 +73,12 @@ export default function EjasSection({
           bil: index + 1,
           noSiriPendaftaran: asset.noSiriPendaftaran,
           keterangan: asset.keterangan,
-        }))
+          lokasi: kumpulanAras ? `${asset.kodRuang} — ${asset.namaLokasi}` : undefined,
+        })),
+        { includeLokasi: kumpulanAras }
       );
-      downloadCsv(assetCsvFileName(item.lokasi, item.kodRuang || item.kod), csv);
-      onShowToast?.(`CSV ${data.length} aset bagi ${item.lokasi} dimuat turun.`, 'success');
+      downloadCsv(assetCsvFileName(item.lokasi, item.aras || item.kodRuang || item.kod), csv);
+      onShowToast?.(`CSV ${data.length} aset bagi ${label} dimuat turun.`, 'success');
     } catch (error) {
       onShowToast?.(`Gagal memuat turun CSV aset: ${(error as Error).message}`, 'error');
     } finally {
@@ -81,7 +89,7 @@ export default function EjasSection({
   const myDept = currentUser?.dept || 'JTMK';
   const crossPartner = crossPairs[myDept] || Object.keys(crossPairs)[0] || '';
 
-  // Tugasan saya = jadual yang saya periksa ATAU ruang yang saya selia.
+  // Tugasan saya = jadual yang saya periksa ATAU lokasi yang saya selia.
   const tugasanSaya = kiraTugasanSaya(schedules, currentUser);
 
   // Filtered schedules
@@ -188,7 +196,7 @@ export default function EjasSection({
         <div className="flex items-center gap-2 self-end md:self-center shrink-0 flex-wrap">
           <button
             onClick={() => setFilterMyTasksOnly(!filterMyTasksOnly)}
-            title={`Jadual yang saya periksa atau ruang yang saya selia — ${tugasanSaya.pemeriksaan} pemeriksaan + ${tugasanSaya.penyeliaan} penyeliaan`}
+            title={`Jadual yang saya periksa atau lokasi yang saya selia — ${tugasanSaya.pemeriksaan} pemeriksaan + ${tugasanSaya.penyeliaan} penyeliaan`}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
               filterMyTasksOnly
                 ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
@@ -407,7 +415,7 @@ export default function EjasSection({
               <thead className="bg-slate-900 text-white font-mono text-[11px] uppercase tracking-wider">
                 <tr>
                   <th className="py-3.5 px-4 w-12 text-center text-slate-300 border-b border-slate-800">Bil</th>
-                  <th className="py-3.5 px-4 min-w-[200px] text-slate-100 border-b border-slate-800">Jabatan & Lokasi Ruang</th>
+                  <th className="py-3.5 px-4 min-w-[200px] text-slate-100 border-b border-slate-800">Jabatan & Lokasi</th>
                   <th className="py-3.5 px-4 min-w-[180px] text-slate-100 border-b border-slate-800">Kategori & Kuantiti</th>
                   <th className="py-3.5 px-4 min-w-[150px] text-slate-100 border-b border-slate-800">Tarikh Rancangan</th>
                   <th className="py-3.5 px-4 min-w-[200px] text-slate-100 border-b border-slate-800">Pegawai Pemeriksa Dilantik</th>

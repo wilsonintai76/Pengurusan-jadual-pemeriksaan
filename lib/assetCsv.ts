@@ -1,11 +1,19 @@
-/** Tiga lajur sahaja — cukup untuk Daftar Pemeriksaan Aset Alih. */
+/** Tiga lajur asas — cukup untuk Daftar Pemeriksaan Aset Alih. */
 export interface AssetCsvRow {
   bil: number;
   noSiriPendaftaran: string;
   keterangan: string;
+  /** Hanya untuk jadual kumpulan aras: kod + nama bilik asal aset. */
+  lokasi?: string;
 }
 
 export const ASSET_CSV_HEADERS = ['Bil', 'No. Siri Pendaftaran', 'Keterangan Aset'] as const;
+export const ASSET_CSV_HEADERS_KUMPULAN = [
+  'Bil',
+  'Lokasi',
+  'No. Siri Pendaftaran',
+  'Keterangan Aset',
+] as const;
 
 /** Escape satu sel CSV: petikan berganda jika mengandungi koma, petikan atau baris baharu. */
 export function escapeCsvCell(value: unknown): string {
@@ -13,13 +21,27 @@ export function escapeCsvCell(value: unknown): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** Bina kandungan CSV (tanpa BOM) daripada baris aset. */
-export function buildAssetCsv(rows: AssetCsvRow[]): string {
+/**
+ * Bina kandungan CSV (tanpa BOM) daripada baris aset.
+ * `includeLokasi` menambah lajur Lokasi untuk jadual kumpulan aras supaya
+ * pemeriksa tahu bilik asal setiap aset.
+ */
+export function buildAssetCsv(
+  rows: AssetCsvRow[],
+  options?: { includeLokasi?: boolean }
+): string {
+  const includeLokasi = Boolean(options?.includeLokasi);
+  const headers = includeLokasi ? ASSET_CSV_HEADERS_KUMPULAN : ASSET_CSV_HEADERS;
   const lines = rows.map((row) =>
-    [row.bil, row.noSiriPendaftaran, row.keterangan].map(escapeCsvCell).join(',')
+    (includeLokasi
+      ? [row.bil, row.lokasi ?? '', row.noSiriPendaftaran, row.keterangan]
+      : [row.bil, row.noSiriPendaftaran, row.keterangan]
+    )
+      .map(escapeCsvCell)
+      .join(',')
   );
 
-  return [ASSET_CSV_HEADERS.join(','), ...lines].join('\r\n');
+  return [headers.join(','), ...lines].join('\r\n');
 }
 
 /** Nama fail selamat: kod lokasi tanpa `/` dan ruang. */

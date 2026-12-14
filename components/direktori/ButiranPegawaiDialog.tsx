@@ -22,7 +22,7 @@ interface ButiranPegawaiDialogProps {
   onTutup: () => void;
 }
 
-/** Kad profil pegawai: peranan, ruang diselia dan capaian berkesan (PBAC). */
+/** Kad profil pegawai: peranan, lokasi diselia dan capaian berkesan (PBAC). */
 export default function ButiranPegawaiDialog({
   pegawai,
   akses,
@@ -148,7 +148,7 @@ export default function ButiranPegawaiDialog({
             <div className="space-y-1.5 pb-2 border-b border-slate-200/80">
               <div className="flex items-center gap-1.5 text-cyan-800 font-medium">
                 <Building2 className="w-3.5 h-3.5 text-cyan-600" />
-                <span>Ruang Diselia ({pegawai.lokasiDiselia?.length}):</span>
+                <span>Lokasi Diselia ({pegawai.lokasiDiselia?.length}):</span>
               </div>
               <ul className="space-y-1 pl-5 list-disc">
                 {(pegawai.lokasiDiselia ?? []).map((lokasi) => (
@@ -287,7 +287,7 @@ export default function ButiranPegawaiDialog({
               }
               if (supervisedRooms > 0) {
                 parts.push(
-                  `Penyelia ${supervisedRooms} ruang — disekat daripada memeriksa ruang tersebut.`
+                  `Penyelia ${supervisedRooms} lokasi — disekat daripada memeriksa lokasi tersebut.`
                 );
               }
               if (isRole(pegawai.role, 'KETUA_JABATAN') || isRole(pegawai.role, 'KETUA_PROGRAM')) {

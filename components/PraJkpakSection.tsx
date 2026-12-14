@@ -311,7 +311,7 @@ export default function PraJkpakSection({
                         <table className="w-full text-left text-xs">
                           <thead className="bg-amber-100/70 border-b border-amber-200 text-amber-950 font-semibold">
                             <tr>
-                              <th className="py-2 px-3">Lokasi Ruang</th>
+                              <th className="py-2 px-3">Lokasi</th>
                               <th className="py-2 px-3 text-center w-16">Unit</th>
                               <th className="py-2 px-3">Status</th>
                               <th className="py-2 px-3">Dokumen Diperlukan</th>
@@ -368,7 +368,7 @@ export default function PraJkpakSection({
                         <table className="w-full text-left text-xs">
                           <thead className="bg-orange-100/70 border-b border-orange-200 text-orange-950 font-semibold">
                             <tr>
-                              <th className="py-2 px-3">Lokasi Ruang</th>
+                              <th className="py-2 px-3">Lokasi</th>
                               <th className="py-2 px-3 text-center w-16">Unit</th>
                               <th className="py-2 px-3">Sebab Piawai Pekeliling</th>
                               <th className="py-2 px-3">Cadangan Pemeriksa</th>
@@ -413,7 +413,7 @@ export default function PraJkpakSection({
                         <table className="w-full text-left text-xs">
                           <thead className="bg-sky-100/70 border-b border-sky-200 text-sky-950 font-semibold">
                             <tr>
-                              <th className="py-2 px-3">Lokasi Ruang</th>
+                              <th className="py-2 px-3">Lokasi</th>
                               <th className="py-2 px-3 text-center w-28">Tahap</th>
                               {ELEMEN_PEMERIKSAAN.map((meta) => (
                                 <th

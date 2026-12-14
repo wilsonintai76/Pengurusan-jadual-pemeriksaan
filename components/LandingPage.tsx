@@ -74,8 +74,8 @@ const FEATURES = [
   },
   {
     icon: MapPin,
-    title: 'Direktori Ruang & Peta',
-    text: 'Kod ruang, pegawai penjaga dan kedudukan lokasi aset dipetakan untuk pemantauan liputan.',
+    title: 'Direktori Lokasi & Peta',
+    text: 'Kod lokasi, pegawai penjaga dan kedudukan lokasi aset dipetakan untuk pemantauan liputan.',
   },
   {
     icon: ShieldCheck,
@@ -112,7 +112,7 @@ const REFERENCES = [
   {
     code: 'KEW.PA-7',
     title: 'Senarai Aset Alih',
-    text: 'Daftar aset bagi setiap ruang yang menjadi asas semakan fizikal pemeriksa.',
+    text: 'Daftar aset bagi setiap lokasi yang menjadi asas semakan fizikal pemeriksa.',
   },
   {
     code: 'KEW.PA-11',

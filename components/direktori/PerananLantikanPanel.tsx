@@ -18,7 +18,7 @@ interface PerananLantikanPanelProps {
 
 /**
  * Panel penandaan peranan (checkbox) — dikongsi oleh dialog daftar & kemaskini.
- * Skop ditetapkan automatik mengikut polisi; Pemeriksa perlu tarikh, PL perlu ruang.
+ * Skop ditetapkan automatik mengikut polisi; Pemeriksa perlu tarikh, PL perlu lokasi.
  */
 export default function PerananLantikanPanel({
   perananTanda,
@@ -37,7 +37,7 @@ export default function PerananLantikanPanel({
     <div className="space-y-3">
       <p className="text-[11px] leading-relaxed text-slate-500">
         Tanda peranan yang dipegang pegawai ini. Skop ditetapkan automatik:{' '}
-        <strong>KJ/KU, KP, PA, PPAJ/PPAU</strong> → jabatan pegawai; <strong>PL</strong> → ruang yang
+        <strong>KJ/KU, KP, PA, PPAJ/PPAU</strong> → jabatan pegawai; <strong>PL</strong> → lokasi yang
         dipilih; <strong>PP</strong> → global (rakan silang), dengan tarikh lantikan.
       </p>
 
@@ -111,11 +111,11 @@ export default function PerananLantikanPanel({
       ).map((opsi) => (
         <PemilihLokasiBerbilang
           key={opsi.id}
-          label={`${opsi.ringkas} · Ruang Dipertanggungjawabkan *`}
+          label={`${opsi.ringkas} · Lokasi Dipertanggungjawabkan *`}
           keterangan={
             opsi.id === 'PEMANTAU'
               ? 'Nama dicetak sebagai PIC pada KEW.PA-7; akses baca-sahaja (tiada kemaskini aset).'
-              : 'Pegawai ini boleh mengurus ruang yang dipilih. Boleh pilih berbilang ruang.'
+              : 'Pegawai ini boleh mengurus lokasi yang dipilih. Boleh pilih berbilang lokasi.'
           }
           lokasi={lokasiUntukPeranan}
           dipilih={lokasiPeranan[opsi.id] ?? []}

@@ -33,7 +33,7 @@ export default function PekelilingSection() {
             1. Pelantikan Pegawai Pemeriksa (AM 2.4 Bab C Para 38)
           </h4>
           <p className="text-slate-600 leading-relaxed">
-            Pegawai Pengawal atau Pengarah Politeknik hendaklah melantik sekurang-kurangnya <strong>dua (2) orang Pegawai Pemeriksa</strong> yang tidak menguruskan aset tersebut secara langsung. Pegawai <strong>dilarang mutlak</strong> daripada memeriksa lokasi di mana beliau merupakan Pegawai Penjaga Ruang (*room custodian*).
+            Pegawai Pengawal atau Pengarah Politeknik hendaklah melantik sekurang-kurangnya <strong>dua (2) orang Pegawai Pemeriksa</strong> yang tidak menguruskan aset tersebut secara langsung. Pegawai <strong>dilarang mutlak</strong> daripada memeriksa lokasi di mana beliau merupakan Pegawai Penjaga Lokasi (*room custodian*).
           </p>
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-700">
             <strong>Implikasi Sistem Inspect-Able:</strong> Modul PBAC menyekat sebarang cubaan pegawai untuk menuntut slot pemeriksaan di makmal jagaan sendiri.
@@ -84,7 +84,7 @@ export default function PekelilingSection() {
             Bagi memastikan audit fizikal bebas, telus, dan berintegriti, pemeriksaan makmal/bengkel mestilah dilakukan oleh pegawai daripada rakan silang yang berasingan (contoh: JTMK ⇄ JKE) dan bukan diperiksa sesama rakan sepejabat satu jabatan.
           </p>
           <div className="p-3 bg-teal-100/70 border border-teal-200 rounded-xl text-[11px] text-teal-950">
-            <strong>Gandingan Rasmi:</strong> POLIKU menetapkan 6 pasang gandingan rasmi bagi memastikan 100% ruang diperiksa secara objektif.
+            <strong>Gandingan Rasmi:</strong> POLIKU menetapkan 6 pasang gandingan rasmi bagi memastikan 100% lokasi diperiksa secara objektif.
           </div>
         </div>
 

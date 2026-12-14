@@ -58,4 +58,24 @@ describe('POST /api/kewpa7/extract — status semakan', () => {
       expect(item.issues).toEqual([]);
     }
   }, 60000);
+
+  it('mengabaikan baris aset yang No. Siri bukan format KPT/PKS/H|I|R', async () => {
+    const { status, body } = await hantar('sample/luar bangunan.pdf');
+
+    expect(status).toBe(200);
+    const semuaAset: any[] = (body.lokasiList ?? [body.data]).flatMap(
+      (item: any) => item.data?.senaraiAset ?? []
+    );
+    expect(semuaAset.length).toBeGreaterThan(0);
+    for (const aset of semuaAset) {
+      expect(aset.noSiriPendaftaran).toMatch(/^KPT\/PKS\/[HIR]\//);
+    }
+    const jumlahDiabaikan = body.lokasiList
+      ? body.lokasiList.reduce(
+          (total: number, item: any) => total + (item.asetDiabaikan?.jumlah ?? 0),
+          0
+        )
+      : (body.asetDiabaikan?.jumlah ?? 0);
+    expect(jumlahDiabaikan).toBeGreaterThan(0);
+  }, 60000);
 });

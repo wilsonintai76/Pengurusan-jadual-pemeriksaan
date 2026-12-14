@@ -1,4 +1,4 @@
-interface StatistikLokasi {
+﻿interface StatistikLokasi {
   total: number;
   tanpaPenjaga: number;
   penyeliaUnik: number;
@@ -39,7 +39,7 @@ export default function DirektoriLokasiKpi({
         <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Jumlah Lokasi</span>
         <div className="mt-1 flex items-baseline gap-1.5">
           <span className="text-2xl font-extrabold text-slate-900 font-mono">{stats.total}</span>
-          <span className="text-xs text-slate-500">ruang</span>
+          <span className="text-xs text-slate-500">lokasi</span>
         </div>
         <span className="text-[10px] text-slate-400 mt-1 block">
           {jumlahJabatan} Jabatan / Unit
@@ -86,7 +86,7 @@ export default function DirektoriLokasiKpi({
         </div>
         <span className="text-[10px] text-slate-400 mt-1 block">
           {jumlahLuarBangunan > 0
-            ? `+ ${jumlahLuarBangunan} ruang Luar Bangunan (KAW)`
+            ? `+ ${jumlahLuarBangunan} lokasi Luar Bangunan (KAW)`
             : 'Mengikut kod KEW.PA-7'}
         </span>
       </div>

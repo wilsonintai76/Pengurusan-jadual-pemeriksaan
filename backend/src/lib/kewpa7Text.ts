@@ -297,7 +297,7 @@ export function parseKewpa7Text(text: string): Kewpa7Extracted | null {
 
       const continuesCode =
         /[/|]$/.test(result) ||
-        // KAW: kod kawasan ialah segmen ketiga (`130101 / KAW` + `01`).
+        // KAW: kod tempat ialah segmen ketiga (`130101 / KAW` + `01`).
         (kategori === 'KAW' && parts.length === 2) ||
         // BGN: 4 segmen + token bilik (`B04`) = terpotong.
         (parts.length === 4 && /^[A-Z]{1,3}\d{1,4}$/i.test(next));

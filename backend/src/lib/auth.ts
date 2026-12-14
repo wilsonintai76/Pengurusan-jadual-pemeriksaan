@@ -7,6 +7,10 @@ export interface AuthUser {
   emel: string;
   role: string;
   dept: string;
+  /** Id sesi aktif (JWT `sid`) — satu sesi sahaja bagi setiap pegawai. */
+  sessionId?: string;
+  /** Aktiviti terakhir sesi (UTC) daripada `officers.last_active_at`. */
+  lastActiveAt?: string | null;
 }
 
 export interface TokenPayload {
@@ -14,6 +18,8 @@ export interface TokenPayload {
   emel: string;
   iat: number;
   exp: number;
+  /** Id sesi; log masuk baharu menggantikan id ini pada `officers`. */
+  sid?: string;
 }
 
 /**
@@ -29,6 +35,19 @@ const TOKEN_HEADER = { alg: 'HS256', typ: 'JWT' } as const;
 
 export const TOKEN_TTL_SECONDS = 8 * 60 * 60;
 export const MIN_PASSWORD_LENGTH = 8;
+/** Had melahu: sesi ditamatkan selepas 30 minit tanpa sebarang aktiviti. */
+export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+/** Selang minimum antara kemas kini `last_active_at` (elak tulis D1 setiap permintaan). */
+export const ACTIVITY_REFRESH_SECONDS = 60;
+
+/** `datetime('now')` SQLite (UTC tanpa zon) → epoch milisaat; `null` jika tidak sah. */
+export function parseDbTimestamp(value?: string | null): number | null {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z';
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
 
 export function resolveIterations(env: Bindings): number {
   const raw = Number((env as Bindings & { AUTH_ITERATIONS?: string }).AUTH_ITERATIONS);
@@ -136,7 +155,7 @@ async function hmacKey(secret: string): Promise<CryptoKey> {
 
 /** Menjana token sesi bertandatangan HS256 (format JWT). */
 export async function signToken(
-  subject: { id: string; emel: string },
+  subject: { id: string; emel: string; sid?: string },
   secret: string,
   ttlSeconds = TOKEN_TTL_SECONDS
 ): Promise<{ token: string; expiresAt: string }> {
@@ -146,6 +165,7 @@ export async function signToken(
     emel: subject.emel,
     iat: issuedAt,
     exp: issuedAt + ttlSeconds,
+    ...(subject.sid ? { sid: subject.sid } : {}),
   };
 
   const header = base64UrlEncodeText(JSON.stringify(TOKEN_HEADER));

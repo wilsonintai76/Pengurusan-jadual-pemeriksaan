@@ -45,7 +45,15 @@ import { eksportSandaranJson, pulihkanSandaran } from '@/lib/backupApp';
 import { useScheduleActions } from '@/hooks/useScheduleActions';
 import { useProfileActions } from '@/hooks/useProfileActions';
 import { useAppData } from '@/hooks/useAppData';
-import { UNAUTHORIZED_EVENT, clearSession, fetchAuthMeta, getAuthToken } from '@/lib/authClient';
+import {
+  DENYUT_SESI_MS,
+  SESI_MELAHU_MS,
+  UNAUTHORIZED_EVENT,
+  denyutSesi,
+  fetchAuthMeta,
+  getAuthToken,
+  tamatkanSesi,
+} from '@/lib/authClient';
 import ForcePasswordModal from '@/components/modals/ForcePasswordModal';
 import ToastNotification from '@/components/ToastNotification';
 
@@ -154,10 +162,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Token ditolak oleh Worker (tamat/tidak sah): tutup sesi dan kembali ke landing.
+  // Token ditolak oleh Worker (tamat / sesi diambil alih / melahu): tutup sesi.
   useEffect(() => {
-    const handleUnauthorized = () => {
-      clearSession();
+    const handleUnauthorized = (event: Event) => {
+      const detail = (event as CustomEvent<{ code?: string; message?: string }>).detail;
+      // Batalkan juga sesi Worker (jika masih sah) supaya token tidak boleh diguna semula.
+      tamatkanSesi();
       try {
         sessionStorage.removeItem('ejas_auth_user');
       } catch {
@@ -165,33 +175,93 @@ export default function App() {
       }
       setCurrentUser(null);
       setShowUserProfileModal(false);
-        setShowLanding(true);
-      setToast({ message: 'Sesi tidak sah atau telah tamat. Sila log masuk semula.', type: 'info' });
-      setTimeout(() => setToast(null), 4000);
+      setShowLanding(true);
+
+      const message =
+        detail?.code === 'SESSION_REVOKED'
+          ? 'Akaun anda log masuk pada peranti lain. Sesi di peranti ini telah ditamatkan — sila log masuk semula jika perlu.'
+          : detail?.code === 'SESSION_IDLE'
+            ? 'Sesi tamat kerana tiada aktiviti selama 30 minit. Sila log masuk semula.'
+            : 'Sesi tidak sah atau telah tamat. Sila log masuk semula.';
+      setToast({ message, type: 'info' });
+      setTimeout(() => setToast(null), 5000);
     };
 
     window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, []);
 
-  // Log keluar automatik selepas 30 minit tanpa aktiviti.
+  // Log keluar automatik selepas 30 minit tanpa aktiviti + denyut sesi semasa aktif.
   const loggedIn = currentUser !== null;
   useEffect(() => {
     if (!loggedIn) return;
-    const IDLE_MS = 30 * 60 * 1000;
-    let timer = window.setTimeout(expire, IDLE_MS);
-    function expire() {
-      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
-    }
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(expire, IDLE_MS);
+
+    let lastActivity = Date.now();
+    let lastPing = Date.now();
+    let timer = 0;
+
+    const expire = () => {
+      window.dispatchEvent(
+        new CustomEvent(UNAUTHORIZED_EVENT, {
+          detail: {
+            code: 'SESSION_IDLE',
+            message: 'Sesi tamat kerana tiada aktiviti selama 30 minit.',
+          },
+        })
+      );
     };
-    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
+
+    const jadual = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        // Semak jam sebenar: pemasa pelayar digantung pada tab tersembunyi/peranti tidur.
+        if (Date.now() - lastActivity >= SESI_MELAHU_MS) expire();
+        else jadual();
+      }, SESI_MELAHU_MS);
+    };
+
+    const ping = () => {
+      const now = Date.now();
+      if (now - lastPing < DENYUT_SESI_MS) return;
+      lastPing = now;
+      void denyutSesi();
+    };
+
+    const reset = () => {
+      const now = Date.now();
+      ping();
+      // Throttle: `mousemove`/`scroll` boleh berlaku ratusan kali sesaat.
+      if (now - lastActivity < 5000) return;
+      lastActivity = now;
+      jadual();
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastActivity >= SESI_MELAHU_MS) {
+        expire();
+        return;
+      }
+      jadual();
+      ping();
+    };
+
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove'] as const;
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    document.addEventListener('visibilitychange', onVisibility);
+    jadual();
+
+    // Semak sesi secara berkala: peranti lama tahu dengan segera apabila sesi
+    // diambil alih peranti lain (walaupun tiada interaksi).
+    const semak = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void denyutSesi();
+    }, DENYUT_SESI_MS);
+
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(semak);
       events.forEach((e) => window.removeEventListener(e, reset));
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [loggedIn]);
 
@@ -407,7 +477,7 @@ export default function App() {
         if (assets) await dataApi.locations.replaceAssets(saved.id, assets);
         setLocations((prev) => [saved, ...prev]);
         showToast(`Lokasi "${saved.nama}" (${saved.kodRuang}) berjaya disimpan.`, 'success');
-        // Penjaga ruang menjana lantikan PENYELIA_LOKASI — segarkan direktori pegawai.
+        // Penjaga lokasi menjana lantikan PENYELIA_LOKASI — segarkan direktori pegawai.
         await reloadFromD1();
       })
       .catch((error: Error) => showToast(`Gagal mendaftar lokasi: ${error.message}`, 'error'));
@@ -804,7 +874,7 @@ export default function App() {
               departments={departments}
               locations={locations}
               onRolesChanged={() => {
-                // Lantikan mengubah penjaga ruang (skop LOCATION) — segarkan lokasi + pegawai sekali.
+                // Lantikan mengubah penjaga lokasi (skop LOCATION) — segarkan lokasi + pegawai sekali.
                 reloadFromD1().catch(() => undefined);
               }}
             />

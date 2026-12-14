@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { BuildingInfo, LocationInfo } from '@/lib/types';
 import { dataApi, storageFileUrl } from '@/lib/dataApi';
+import { jenisKodLokasi } from '@/lib/kodLokasi';
 
 interface DirektoriLokasiMapViewProps {
   locations: LocationInfo[];
@@ -34,8 +35,8 @@ const FALLBACK_SIZE: ImageSize = { width: 1000, height: 1000 };
 const isNum = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
-const hasMapPos = (building: BuildingInfo): boolean =>
-  isNum(building.mapX) && isNum(building.mapY);
+const hasMapPos = (item: { mapX?: number | null; mapY?: number | null }): boolean =>
+  isNum(item.mapX) && isNum(item.mapY);
 
 const isBox = (building: BuildingInfo): boolean =>
   isNum(building.mapW) && isNum(building.mapH) && building.mapW > 0 && building.mapH > 0;
@@ -49,7 +50,7 @@ const escapeHtml = (value: string): string =>
 
 const normalizeName = (value?: string): string => (value ?? '').trim().toLowerCase();
 
-/** Warna kotak/pin mengikut status agregat ruang dalam bangunan. */
+/** Warna kotak/pin mengikut status agregat lokasi dalam bangunan. */
 function buildingColor(stats: { total: number; selesai: number; sedang: number }): string {
   if (stats.total > 0 && stats.selesai === stats.total) return '#059669';
   if (stats.sedang > 0) return '#d97706';
@@ -63,11 +64,13 @@ interface BuildingWithRooms extends BuildingInfo {
   belum: number;
   aset: number;
   pinned: boolean;
+  /** Bangunan pseudo Luar Bangunan (KAW) — lokasi dipaparkan terus (pin sendiri jika ditanda). */
+  isKawasan: boolean;
 }
 
 /**
  * Peta visual direktori lokasi menggunakan **imej peta kampus** yang dimuat naik
- * pentadbir di Tetapan. Tiada GPS/lokasi peranti diperlukan — ruang dikumpul di
+ * pentadbir di Tetapan. Tiada GPS/lokasi peranti diperlukan — lokasi dikumpul di
  * bawah bangunan yang ditanda pada imej.
  */
 export default function DirektoriLokasiMapView({
@@ -133,10 +136,21 @@ export default function DirektoriLokasiMapView({
     };
   }, []);
 
-  /** Senarai ruang bagi setiap bangunan (padanan nama daripada `locations.bangunan`). */
+  /**
+   * Senarai lokasi bagi setiap bangunan. `buildingId` ialah pautan kanonik (sama
+   * seperti kiraan "lokasi" di Peta Bangunan); nama hanya sandaran untuk rekod
+   * lama yang belum membawa `buildingId`.
+   */
   const buildingsWithRooms = useMemo<BuildingWithRooms[]>(() => {
+    const byId = new Map<string, LocationInfo[]>();
     const byName = new Map<string, LocationInfo[]>();
     locations.forEach((location) => {
+      if (location.buildingId) {
+        const list = byId.get(location.buildingId) ?? [];
+        list.push(location);
+        byId.set(location.buildingId, list);
+        return;
+      }
       const key = normalizeName(location.bangunan);
       if (!key) return;
       const list = byName.get(key) ?? [];
@@ -146,7 +160,10 @@ export default function DirektoriLokasiMapView({
 
     return buildings
       .map((building) => {
-        const rooms = byName.get(normalizeName(building.nama)) ?? [];
+        const rooms = [
+          ...(byId.get(building.id) ?? []),
+          ...(byName.get(normalizeName(building.nama)) ?? []),
+        ];
         const selesai = rooms.filter((room) => room.statusPemeriksaan === 'Selesai').length;
         const sedang = rooms.filter(
           (room) => room.statusPemeriksaan === 'Sedang Dijalankan'
@@ -159,18 +176,40 @@ export default function DirektoriLokasiMapView({
           belum: rooms.length - selesai - sedang,
           aset: rooms.reduce((total, room) => total + (Number(room.anggaranAset) || 0), 0),
           pinned: hasMapPos(building),
+          isKawasan: (building.kod || '').trim().toUpperCase() === 'KAW',
         };
       })
       .sort((a, b) => {
-        // Yang ada ruang & ditanda dahulu, kemudian ikut nama.
+        // Yang ada lokasi & ditanda dahulu, kemudian ikut nama.
         if (a.rooms.length !== b.rooms.length) return b.rooms.length - a.rooms.length;
         return a.nama.localeCompare(b.nama);
       });
   }, [buildings, locations]);
 
-  /** Bangunan yang mempunyai ruang tetapi belum ditanda pada imej. */
+  /**
+   * Luar Bangunan (KAW) tidak mempunyai pin bangunan — lokasinya terselerak.
+   * Ia dipaparkan sebagai kumpulan lokasi langsung dalam senarai.
+   */
+  const kawasanBuilding = useMemo(
+    () => buildingsWithRooms.find((building) => building.isKawasan) ?? null,
+    [buildingsWithRooms]
+  );
+
+  /** Lokasi Luar Bangunan yang sudah mempunyai pin sendiri pada imej peta. */
+  const kawasanBerpin = useMemo(
+    () =>
+      locations.filter(
+        (location) => jenisKodLokasi(location.kodRuang) === 'KAW' && hasMapPos(location)
+      ).length,
+    [locations]
+  );
+
+  /** Bangunan sebenar yang mempunyai lokasi tetapi belum ditanda pada imej. */
   const unpinnedWithRooms = useMemo(
-    () => buildingsWithRooms.filter((building) => building.rooms.length > 0 && !building.pinned),
+    () =>
+      buildingsWithRooms.filter(
+        (building) => !building.isKawasan && building.rooms.length > 0 && !building.pinned
+      ),
     [buildingsWithRooms]
   );
 
@@ -179,12 +218,15 @@ export default function DirektoriLokasiMapView({
     [buildingsWithRooms, selectedBuildingId]
   );
 
+  const selectedRoomIds = useMemo(
+    () => new Set(selectedBuilding?.rooms.map((room) => room.id) ?? []),
+    [selectedBuilding]
+  );
+
   const filteredRooms = useMemo(() => {
     const keyword = listSearchTerm.trim().toLowerCase();
     return locations.filter((location) => {
-      if (selectedBuilding) {
-        if (normalizeName(location.bangunan) !== normalizeName(selectedBuilding.nama)) return false;
-      }
+      if (selectedBuilding && !selectedRoomIds.has(location.id)) return false;
       if (statusFilter !== 'all' && location.statusPemeriksaan !== statusFilter) return false;
       if (!keyword) return true;
       return (
@@ -194,7 +236,7 @@ export default function DirektoriLokasiMapView({
         location.penjaga.toLowerCase().includes(keyword)
       );
     });
-  }, [locations, selectedBuilding, listSearchTerm, statusFilter]);
+  }, [locations, selectedBuilding, selectedRoomIds, listSearchTerm, statusFilter]);
 
   const pctToLatLng = (x: number, y: number): [number, number] => {
     const { width, height } = imageSizeRef.current;
@@ -217,7 +259,10 @@ export default function DirektoriLokasiMapView({
     if (!buildingId) {
       const L = leafletRef.current;
       const pinned = buildingsWithRooms.filter((building) => building.pinned);
-      if (L && pinned.length > 0) {
+      const pinLuar = locations.filter(
+        (location) => jenisKodLokasi(location.kodRuang) === 'KAW' && hasMapPos(location)
+      );
+      if (L && (pinned.length > 0 || pinLuar.length > 0)) {
         const bounds = L.latLngBounds([]);
         pinned.forEach((building) => {
           if (isBox(building)) {
@@ -227,6 +272,9 @@ export default function DirektoriLokasiMapView({
             bounds.extend(pctToLatLng(building.mapX!, building.mapY!));
           }
         });
+        pinLuar.forEach((location) =>
+          bounds.extend(pctToLatLng(Number(location.mapX), Number(location.mapY)))
+        );
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 1.5 });
       }
       return;
@@ -249,7 +297,7 @@ export default function DirektoriLokasiMapView({
     if (shape?.openTooltip) shape.openTooltip();
   };
 
-  // Klik kotak/pin bangunan → tapis senarai ruang bangunan itu.
+  // Klik kotak/pin bangunan → tapis senarai lokasi bangunan itu.
   useEffect(() => {
     selectBuildingRef.current = (id: string | null) => focusBuilding(id);
   });
@@ -338,7 +386,7 @@ export default function DirektoriLokasiMapView({
       });
       const roomCount = building.rooms.length;
       const label = escapeHtml(building.nama);
-      const tooltip = `${label} • ${roomCount} ruang • ${building.selesai} selesai • ${building.aset} aset`;
+      const tooltip = `${label} • ${roomCount} lokasi • ${building.selesai} selesai • ${building.aset} aset`;
 
       if (isBox(building)) {
         const bounds = shapeBounds(building);
@@ -393,30 +441,94 @@ export default function DirektoriLokasiMapView({
       marker.addTo(layerGroup);
       shapeRefs.current.set(building.id, marker);
     });
-  }, [buildingsWithRooms, selectedBuildingId, mapReady]);
+
+    // Pin lokasi Luar Bangunan: tiada bangunan, jadi lokasi ditanda terus pada imej.
+    locations
+      .filter(
+        (location) => jenisKodLokasi(location.kodRuang) === 'KAW' && hasMapPos(location)
+      )
+      .forEach((location) => {
+        const isSelected = selectedLocationId === location.id;
+        const color = isSelected ? '#fbbf24' : '#6366f1';
+        const icon = L.divIcon({
+          className: 'lokasi-luar-pin',
+          html: `
+            <div style="
+              display:flex; align-items:center; justify-content:center;
+              width:24px; height:24px; border-radius:9999px;
+              background:${color}; border:2px solid #ffffff;
+              box-shadow:0 6px 14px rgba(0,0,0,0.45);
+              transform:translate(-50%,-50%); font-size:11px;
+            ">📍</div>
+          `,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        const marker = L.marker(
+          pctToLatLng(Number(location.mapX), Number(location.mapY)),
+          { icon, zIndexOffset: 650 }
+        );
+        marker.bindTooltip(
+          `${escapeHtml(location.nama)} • ${escapeHtml(location.kodRuang)} • Luar Bangunan`,
+          { direction: 'top' }
+        );
+        marker.on('click', () => {
+          setSelectedLocationId(location.id);
+          const kawasan = buildingsWithRooms.find((building) => building.isKawasan);
+          if (kawasan) focusBuilding(kawasan.id);
+        });
+        marker.addTo(layerGroup);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buildingsWithRooms, selectedBuildingId, selectedLocationId, mapReady]);
 
   useEffect(() => {
     const timer = setTimeout(() => mapInstanceRef.current?.invalidateSize(), 220);
     return () => clearTimeout(timer);
   }, [isFullscreen, showLocationList]);
 
-  // Sorot ruang yang diminta daripada direktori.
+  /** Fokus pin lokasi (Luar Bangunan) jika ada; jika tidak, fokus bangunan. */
+  const fokusLokasi = (room: LocationInfo) => {
+    setSelectedLocationId(room.id);
+    if (hasMapPos(room)) {
+      const map = mapInstanceRef.current;
+      if (map) {
+        map.setView(
+          pctToLatLng(Number(room.mapX), Number(room.mapY)),
+          Math.min(Math.max(map.getZoom(), 1), 2.5)
+        );
+      }
+      const kawasan = buildingsWithRooms.find((building) => building.isKawasan);
+      if (kawasan) setSelectedBuildingId(kawasan.id);
+      return true;
+    }
+    return false;
+  };
+
+  // Sorot lokasi yang diminta daripada direktori.
   useEffect(() => {
     if (!highlightLocationId || !mapReady) return;
     const room = locations.find((location) => location.id === highlightLocationId);
     if (!room) return;
+    if (fokusLokasi(room)) return;
     setSelectedLocationId(room.id);
     const building = buildingsWithRooms.find(
-      (item) => normalizeName(item.nama) === normalizeName(room.bangunan)
+      (item) =>
+        (room.buildingId ? item.id === room.buildingId : false) ||
+        normalizeName(item.nama) === normalizeName(room.bangunan)
     );
     if (building?.pinned) focusBuilding(building.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlightLocationId, mapReady]);
 
   const handleFocusRoom = (room: LocationInfo) => {
+    if (fokusLokasi(room)) return;
     setSelectedLocationId(room.id);
     const building = buildingsWithRooms.find(
-      (item) => normalizeName(item.nama) === normalizeName(room.bangunan)
+      (item) =>
+        (room.buildingId ? item.id === room.buildingId : false) ||
+        normalizeName(item.nama) === normalizeName(room.bangunan)
     );
     if (building) focusBuilding(building.id);
   };
@@ -479,8 +591,11 @@ export default function DirektoriLokasiMapView({
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              {locations.length} ruang dalam {pinnedBuildings.length} bangunan ditanda &bull;
-              Tanpa GPS — klik bangunan untuk lihat ruang
+              {locations.length} lokasi dalam {pinnedBuildings.length} bangunan ditanda
+              {kawasanBuilding && kawasanBuilding.rooms.length > 0
+                ? ` · ${kawasanBuilding.rooms.length} luar bangunan (${kawasanBerpin} dipin)`
+                : ''}{' '}
+              &bull; Tanpa GPS — klik bangunan/pin untuk lihat lokasi
             </p>
           </div>
         </div>
@@ -497,7 +612,7 @@ export default function DirektoriLokasiMapView({
             title="Buka / Tutup Senarai Bilik & Makmal"
           >
             <Layers className="w-4 h-4" />
-            <span className="hidden sm:inline">Senarai Ruang</span>
+            <span className="hidden sm:inline">Senarai Lokasi</span>
             <span className="text-[10px] font-mono bg-slate-950 text-amber-300 px-1.5 py-0.2 rounded">
               {filteredRooms.length}
             </span>
@@ -525,7 +640,7 @@ export default function DirektoriLokasiMapView({
         <div className="bg-amber-50 border-b border-amber-200 p-2.5 px-4 text-amber-900 text-[11px] flex items-start gap-2">
           <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <span>
-            {unpinnedWithRooms.length} bangunan ada ruang tetapi belum ditanda pada imej (
+            {unpinnedWithRooms.length} bangunan ada lokasi tetapi belum ditanda pada imej (
             {unpinnedWithRooms.map((building) => building.nama).join(', ')}). Ruangnya tetap
             dipaparkan dalam senarai; tandakan bangunan di <strong>Peta Bangunan</strong> untuk
             memaparkannya di sini.
@@ -549,12 +664,27 @@ export default function DirektoriLokasiMapView({
         >
           Semua ({locations.length})
         </button>
+        {kawasanBuilding && kawasanBuilding.rooms.length > 0 && (
+          <button
+            type="button"
+            onClick={() => focusBuilding(kawasanBuilding.id)}
+            title={`${kawasanBuilding.rooms.length} lokasi Luar Bangunan (KAW) · ${kawasanBerpin} dipin pada peta`}
+            className={`px-2.5 py-1 rounded-lg font-medium border transition whitespace-nowrap cursor-pointer shrink-0 ${
+              selectedBuildingId === kawasanBuilding.id
+                ? 'bg-indigo-400 text-slate-950 border-indigo-300'
+                : 'bg-indigo-500/20 hover:bg-indigo-400 hover:text-slate-950 text-indigo-200 border-indigo-400/40'
+            }`}
+          >
+            Luar Bangunan
+            <span className="ml-1 font-mono text-[10px]">({kawasanBuilding.rooms.length})</span>
+          </button>
+        )}
         {pinnedBuildings.map((building) => (
           <button
             key={building.id}
             type="button"
             onClick={() => focusBuilding(building.id)}
-            title={`${building.rooms.length} ruang dalam ${building.nama}`}
+            title={`${building.rooms.length} lokasi dalam ${building.nama}`}
             className={`px-2.5 py-1 rounded-lg font-medium border transition whitespace-nowrap cursor-pointer shrink-0 ${
               selectedBuildingId === building.id
                 ? 'bg-amber-400 text-slate-950 border-amber-300'
@@ -604,15 +734,15 @@ export default function DirektoriLokasiMapView({
             <div className="flex flex-col gap-1 text-[11px]">
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-sm bg-emerald-600 border border-white"></div>
-                <span className="text-slate-200">Semua ruang selesai</span>
+                <span className="text-slate-200">Semua lokasi selesai</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-sm bg-amber-600 border border-white"></div>
-                <span className="text-slate-200">Ada ruang sedang diperiksa</span>
+                <span className="text-slate-200">Ada lokasi sedang diperiksa</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-sm bg-slate-500 border border-white"></div>
-                <span className="text-slate-200">Belum mula / tiada ruang</span>
+                <span className="text-slate-200">Belum mula / tiada lokasi</span>
               </div>
             </div>
             <div className="pt-1 border-t border-slate-800 text-[10px] font-mono text-slate-400">
@@ -647,7 +777,7 @@ export default function DirektoriLokasiMapView({
                   type="text"
                   value={listSearchTerm}
                   onChange={(event) => setListSearchTerm(event.target.value)}
-                  placeholder="Cari ruang / makmal / penjaga…"
+                  placeholder="Cari lokasi / makmal / penjaga…"
                   className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -704,7 +834,7 @@ export default function DirektoriLokasiMapView({
               {filteredRooms.length === 0 ? (
                 <div className="p-8 text-center text-slate-500 text-xs">
                   <MapPin className="w-6 h-6 mx-auto mb-1.5 text-slate-600" />
-                  Tiada ruang sepadan penapis.
+                  Tiada lokasi sepadan penapis.
                 </div>
               ) : (
                 filteredRooms.map((room) => {
@@ -756,8 +886,15 @@ export default function DirektoriLokasiMapView({
 
                       <div className="text-[11px] text-slate-400 flex items-center justify-between">
                         <span className="flex items-center gap-1">
-                          <Building2 className="w-3 h-3 text-slate-500" />
-                          {room.bangunan}
+                          {jenisKodLokasi(room.kodRuang) === 'KAW' ? (
+                            <MapPin className="w-3 h-3 text-indigo-400" />
+                          ) : (
+                            <Building2 className="w-3 h-3 text-slate-500" />
+                          )}
+                          {room.bangunan || (jenisKodLokasi(room.kodRuang) === 'KAW' ? 'Luar Bangunan' : '—')}
+                          {hasMapPos(room) && (
+                            <span className="font-mono text-[9px] text-indigo-300">• dipin</span>
+                          )}
                         </span>
                         <span className="font-mono text-slate-500">{room.anggaranAset} aset</span>
                       </div>
@@ -774,7 +911,7 @@ export default function DirektoriLokasiMapView({
                   Menapis {selectedBuilding.nama}
                 </span>
               ) : (
-                'Klik ruang untuk zum ke bangunan pada peta'
+                'Klik lokasi untuk zum ke pin/bangunan pada peta'
               )}
             </div>
           </div>

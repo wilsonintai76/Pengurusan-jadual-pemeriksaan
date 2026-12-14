@@ -71,7 +71,7 @@ export default function PrintArea({
                 <td className="py-0.5">{laporan.jabatan}</td>
               </tr>
               <tr>
-                <td className="py-0.5 font-semibold">Lokasi / Ruang</td>
+                <td className="py-0.5 font-semibold">Lokasi</td>
                 <td className="py-0.5">:</td>
                 <td className="py-0.5">{laporan.lokasi}</td>
               </tr>
@@ -229,7 +229,7 @@ export default function PrintArea({
             <tr className="bg-gray-100 font-bold uppercase text-[10px]">
               <th className="border border-black p-2 text-center w-10">Bil</th>
               <th className="border border-black p-2 text-left">No. Rujukan Jadual</th>
-              <th className="border border-black p-2 text-left">Jabatan & Lokasi Ruang</th>
+              <th className="border border-black p-2 text-left">Jabatan & Lokasi</th>
               <th className="border border-black p-2 text-center w-12">Siri</th>
               <th className="border border-black p-2 text-left">Kategori & Unit</th>
               <th className="border border-black p-2 text-center">Tarikh Rancangan</th>

@@ -446,7 +446,6 @@ export interface BuildingInfo {
   id: string;
   kod: string;
   nama: string;
-  kampusZon: string;
   /** Kedudukan pada imej peta kampus (peratus 0–100 dari kiri atas). */
   mapX?: number | null;
   mapY?: number | null;
@@ -473,7 +472,12 @@ export interface LocationInfo {
     | 'Pusat Sumber'
     | 'Luar Bangunan';
   bangunan: string;
+  /** Id bangunan kanonik (`buildings.id`) — gunakan untuk mengelompokkan ruang pada peta. */
+  buildingId?: string;
   aras: string;
+  /** Pin lokasi pada imej peta kampus (%, 0–100) — Luar Bangunan tiada pin bangunan. */
+  mapX?: number;
+  mapY?: number;
   /** Asrama: kunci blok+aras bilik ini (cth. `130101/BGN/ALA/01`); jadual dijana per kumpulan. */
   kumpulanAras?: string;
   kumpulanNama?: string;

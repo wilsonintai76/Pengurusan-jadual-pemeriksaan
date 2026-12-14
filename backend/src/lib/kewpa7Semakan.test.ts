@@ -40,6 +40,22 @@ describe('semakKewpa7 — borang bersih', () => {
   });
 });
 
+describe('semakKewpa7 — no. siri pendaftaran', () => {
+  it('menandakan label model sebagai No. Siri tidak sah', () => {
+    const hasil = semakKewpa7(
+      borang({ senaraiAset: [aset({ noSiriPendaftaran: 'TV/SONY/BRAVIA' })] })
+    );
+    expect(kodIsu(hasil)).toContain('NO_SIRI_TIDAK_SAH');
+  });
+
+  it('menerima format KPT/PKS/H|I|R', () => {
+    for (const kod of ['KPT/PKS/H/07/13', 'KPT/PKS/I/13/38', 'KPT/PKS/R/80/33']) {
+      const hasil = semakKewpa7(borang({ senaraiAset: [aset({ noSiriPendaftaran: kod })] }));
+      expect(kodIsu(hasil)).not.toContain('NO_SIRI_TIDAK_SAH');
+    }
+  });
+});
+
 describe('semakKewpa7 — kuarantin', () => {
   it('menguarantin apabila Kod Lokasi tiada', () => {
     const hasil = semakKewpa7(borang({ kodLokasi: '' }));
@@ -49,7 +65,7 @@ describe('semakKewpa7 — kuarantin', () => {
   });
 
   it('menguarantin kod lokasi yang tidak sah', () => {
-    // KAW tanpa kod kawasan dan bentuk bukan KEW.PA-7.
+    // KAW tanpa kod tempat dan bentuk bukan KEW.PA-7.
     expect(semakKewpa7(borang({ kodLokasi: '130101 / KAW' })).status).toBe('kuarantin');
     expect(semakKewpa7(borang({ kodLokasi: 'JKM/BGN' })).status).toBe('kuarantin');
     expect(kodIsu(semakKewpa7(borang({ kodLokasi: 'JKM/BGN' })))).toContain(

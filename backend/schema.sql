@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS buildings (
   id TEXT PRIMARY KEY,                       -- cth: 'BLOK-E', 'BLOK-C', 'BENGKEL-JKM'
   kod TEXT NOT NULL UNIQUE,                  -- cth: 'BGN-E'
   nama TEXT NOT NULL,                        -- cth: 'Blok E (Teknologi Maklumat)'
-  kampus_zon TEXT NOT NULL,                  -- cth: 'Zon Akademik Timur'
   -- Kedudukan pada imej peta kampus (peratus 0–100 dari kiri atas).
   -- map_w/map_h = saiz kotak; NULL/0 bermakna pin sahaja.
   map_x REAL,
@@ -72,6 +71,11 @@ CREATE TABLE IF NOT EXISTS officers (
   -- Peranan TIDAK disimpan di sini: satu-satunya sumber ialah `role_assignments`
   -- (peranan + skop + tempoh). Paparan diterbitkan melalui `primaryRoleSql()`.
   status TEXT DEFAULT 'Aktif',
+  -- Sesi tunggal: id sesi aktif (JWT `sid`). Log masuk baharu menggantikannya
+  -- serta-merta, jadi peranti lama ditolak pada permintaan berikutnya.
+  current_session_id TEXT,
+  -- Aktiviti terakhir sesi aktif (UTC). Sesi tamat jika tiada aktiviti > had melahu.
+  last_active_at TEXT,
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now')),
   FOREIGN KEY (department_id) REFERENCES departments(id)
@@ -104,6 +108,8 @@ CREATE TABLE IF NOT EXISTS locations (
   department_id TEXT NOT NULL,               -- FK ke departments
   building_id TEXT NOT NULL,                 -- FK ke buildings
   aras TEXT NOT NULL,                        -- cth: 'Aras 2', 'Aras Bawah'
+  map_x REAL,                                -- Pin lokasi pada imej peta kampus (%, 0–100)
+  map_y REAL,                                -- Pin lokasi pada imej peta kampus (%, 0–100)
   kumpulan_aras TEXT,                        -- Asrama: kunci blok+aras, cth. '130101/BGN/ALA/01' (NULL = bukan asrama)
   kumpulan_nama TEXT,                        -- Nama paparan kumpulan, cth. 'Asrama Lelaki Blok A Aras 1'
   category_id TEXT NOT NULL,                 -- FK ke room_categories
@@ -666,8 +672,16 @@ SELECT
   l.department_id AS jabatan,
   d.nama AS namaJabatan,
   rc.nama AS kategoriRuang,
-  b.nama AS bangunan,
+  -- Luar Bangunan (KAW): medan Bangunan sengaja kosong untuk paparan; pautan
+  -- dalaman kekal melalui `buildingId` (BGN-KAW).
+  CASE WHEN l.category_id = 'LUAR_BANGUNAN' THEN '' ELSE b.nama END AS bangunan,
+  -- Pautan kanonik ruang → bangunan; klien mengelompokkan ruang ikut id ini,
+  -- bukan nama paparan (nama boleh berubah / bertindih dengan kod bangunan lain).
+  l.building_id AS buildingId,
   l.aras,
+  -- Pin lokasi pada imej peta kampus (khususnya Luar Bangunan yang tiada pin bangunan).
+  l.map_x AS mapX,
+  l.map_y AS mapY,
   l.kumpulan_aras AS kumpulanAras,
   l.kumpulan_nama AS kumpulanNama,
   st.nama AS statusPemeriksaan,
@@ -865,19 +879,11 @@ WHERE department_id <> 'SISTEM'
   );
 
 -- 2. Buildings
-INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon) VALUES
-('BLOK-E', 'BGN-E', 'Blok E (Teknologi Maklumat)', 'Zon ICT & Multimedia'),
-('BLOK-C', 'BGN-C', 'Blok C (Kejuruteraan Elektrik)', 'Zon Elektrik'),
-('BLOK-B', 'BGN-B', 'Blok B (Kejuruteraan Awam)', 'Zon Awam'),
-('BENGKEL-JKM', 'BGN-JKM', 'Kompleks Bengkel Kejuruteraan Mekanikal', 'Zon Mekanikal'),
-('BLOK-D', 'BGN-D', 'Blok D (Perdagangan)', 'Zon Perdagangan'),
-('BLOK-A', 'BGN-A', 'Blok A (Sains Gunaan & JMSK)', 'Zon Sains'),
-('BGN-PENT', 'BGN-ADM', 'Bangunan Pentadbiran Utama & UAP', 'Zon Pentadbiran'),
-('BGN-PSA', 'BGN-LIB', 'Kompleks Perpustakaan POLIKU', 'Zon Pusat Sumber'),
-('BGN-HEP', 'BGN-STU', 'Pusat Aktiviti Pelajar', 'Zon Pelajar'),
-('BGN-STOR', 'BGN-STR', 'Gudang Stor Pusat Pelupusan', 'Zon Logistik'),
--- Luar bangunan (`130101 / KAW / xx`) tiada blok sebenar.
-('BGN-KAW', 'KAW', 'Luar Bangunan (KAW)', 'Zon Lain');
+-- Tiada seed bangunan: bangunan dicipta daripada KEW.PA-7 (`ensureBuildingId`)
+-- atau ditanda pentadbir di Peta Bangunan. Seed lama menyebabkan bangunan yang
+-- dipadam dicipta semula pada setiap deploy.
+-- Bangunan pseudo Luar Bangunan: nama paparan diselaraskan (id kekal BGN-KAW).
+UPDATE buildings SET nama = 'Luar Bangunan' WHERE id = 'BGN-KAW';
 
 -- 3. Room Categories
 INSERT OR IGNORE INTO room_categories (id, nama) VALUES
@@ -922,7 +928,7 @@ CREATE TABLE IF NOT EXISTS annual_calendar (
 CREATE INDEX IF NOT EXISTS idx_annual_calendar_year ON annual_calendar(tahun, tarikh);
 
 -- ====================================================================
--- NOTA: Skema ini hanya menyemai data rujukan sistem (jabatan, bangunan,
--- kategori ruang, status pemeriksaan, kategori aset). Tiada data contoh.
--- Pegawai, lokasi, jadual pemeriksaan dan aset didaftarkan melalui UI/API.
+-- NOTA: Skema ini hanya menyemai data rujukan sistem (jabatan, kategori ruang,
+-- status pemeriksaan, kategori aset). Tiada data contoh dan tiada seed bangunan.
+-- Bangunan, pegawai, lokasi, jadual pemeriksaan dan aset didaftarkan melalui UI/API.
 -- ====================================================================

@@ -2,8 +2,9 @@
 import type { LocationRecord, PegawaiBertanggungjawab } from '../types';
 import { getAuthUser, type AppEnv } from '../middleware/auth';
 import { canManageDepartment, canManageLocation, loadManageScope } from '../lib/permissions';
-import { kumpulanArasDaripadaKod } from '../lib/kumpulanAras';
+import { bangunanKediaman, kumpulanArasDaripadaKod } from '../lib/kumpulanAras';
 import { custodianInputs, idLantikanUnik, syncCustodians, type PerubahanPenjaga } from '../lib/lokasiPenjaga';
+import { kodAsetSah, normalisasiKodAset } from '../lib/kodAset';
 import {
   ensureBuildingId,
   ensureKawasanBuildingId,
@@ -23,7 +24,10 @@ interface LocationRow {
   namaJabatan: string;
   kategoriRuang: string;
   bangunan: string;
+  buildingId: string;
   aras: string;
+  mapX: number | null;
+  mapY: number | null;
   kumpulanAras: string | null;
   kumpulanNama: string | null;
   statusPemeriksaan: string;
@@ -94,7 +98,10 @@ function mapLocation(row: LocationRow, officers: PegawaiBertanggungjawab[]): Loc
     jabatan: row.jabatan,
     kategoriRuang: row.kategoriRuang,
     bangunan: row.bangunan,
+    buildingId: row.buildingId,
     aras: row.aras,
+    mapX: row.mapX ?? undefined,
+    mapY: row.mapY ?? undefined,
     kumpulanAras: row.kumpulanAras ?? undefined,
     kumpulanNama: row.kumpulanNama ?? undefined,
     penjaga: row.penjaga,
@@ -211,7 +218,7 @@ export const locationsRoute = new Hono<AppEnv>()
 
       if (!body.kodRuang || !body.nama || !body.jabatan) {
         return c.json(
-          { success: false, message: 'Kod Ruang, Nama dan Jabatan wajib diisi' },
+          { success: false, message: 'Kod Lokasi, Nama dan Jabatan wajib diisi' },
           400
         );
       }
@@ -279,7 +286,7 @@ export const locationsRoute = new Hono<AppEnv>()
               success: false,
               code: 'DEPARTMENT_FORBIDDEN',
               message:
-                'Akses ditolak: anda hanya boleh mengemas kini ruang yang anda selia atau jabatan/unit anda sendiri.',
+                'Akses ditolak: anda hanya boleh mengemas kini lokasi yang anda selia atau jabatan/unit anda sendiri.',
             },
             403
           );
@@ -297,7 +304,19 @@ export const locationsRoute = new Hono<AppEnv>()
       }
 
       const id = existing?.id || body.id || `LOK-${Date.now().toString(36).toUpperCase()}`;
-      const kumpulan = kumpulanArasDaripadaKod(normalisedCode, String(body.nama ?? ''));
+      const bangunanNama =
+        (
+          await c.env.DB.prepare('SELECT nama FROM buildings WHERE id = ?')
+            .bind(buildingId)
+            .first<{ nama: string }>()
+        )?.nama ?? String(body.bangunan ?? '');
+      const kumpulan = kumpulanArasDaripadaKod(
+        normalisedCode,
+        String(body.nama ?? ''),
+        bangunanNama,
+        aras,
+        await bangunanKediaman(c.env.DB, buildingId)
+      );
 
       if (existing) {
         await c.env.DB.prepare(
@@ -366,7 +385,7 @@ export const locationsRoute = new Hono<AppEnv>()
           replaced: Boolean(existing),
           message:
             (existing
-              ? 'Ruang sedia ada dikemaskini (data lama ditimpa).'
+              ? 'Lokasi sedia ada dikemaskini (data lama ditimpa).'
               : 'Lokasi berjaya didaftarkan ke Cloudflare D1') + ringkasanPenjaga,
           data: row ? mapLocation(row, (custodianRows ?? []).map(mapOfficer)) : { id },
           changes: perubahanPenjaga ?? undefined,
@@ -380,7 +399,7 @@ export const locationsRoute = new Hono<AppEnv>()
       return c.json(
         {
           success: false,
-          message: duplicate ? 'Kod ruang telah wujud' : 'Gagal mendaftar lokasi: ' + e.message,
+          message: duplicate ? 'Kod lokasi telah wujud' : 'Gagal mendaftar lokasi: ' + e.message,
         },
         duplicate ? 409 : 500
       );
@@ -431,7 +450,14 @@ export const locationsRoute = new Hono<AppEnv>()
 
       const current = await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?')
         .bind(id)
-        .first<{ id: string; department_id: string; kod_ruang: string }>();
+        .first<{
+          id: string;
+          department_id: string;
+          kod_ruang: string;
+          nama: string;
+          aras: string;
+          building_id: string;
+        }>();
 
       if (!current) {
         return c.json({ success: false, message: 'Lokasi tidak dijumpai' }, 404);
@@ -453,7 +479,7 @@ export const locationsRoute = new Hono<AppEnv>()
             success: false,
             code: 'DEPARTMENT_FORBIDDEN',
             message:
-              'Akses ditolak: anda hanya boleh mengemas kini ruang yang anda selia atau jabatan/unit anda sendiri.',
+              'Akses ditolak: anda hanya boleh mengemas kini lokasi yang anda selia atau jabatan/unit anda sendiri.',
           },
           403
         );
@@ -497,13 +523,12 @@ export const locationsRoute = new Hono<AppEnv>()
         set('department_id', resolved);
       }
 
+      let buildingId = current.building_id;
       if (body.bangunan !== undefined || kawasan) {
-        set(
-          'building_id',
-          kawasan
-            ? await ensureKawasanBuildingId(c.env.DB)
-            : await ensureBuildingId(c.env.DB, body.bangunan)
-        );
+        buildingId = kawasan
+          ? await ensureKawasanBuildingId(c.env.DB)
+          : await ensureBuildingId(c.env.DB, body.bangunan);
+        set('building_id', buildingId);
       }
 
       if (body.kategoriRuang !== undefined || kawasan) {
@@ -519,6 +544,30 @@ export const locationsRoute = new Hono<AppEnv>()
       if (body.statusPemeriksaan !== undefined) {
         set('status_id', await resolveStatusId(c.env.DB, body.statusPemeriksaan));
       }
+
+      // Kumpulan asrama/kamsis dikira semula setiap kemas kini: nama, aras atau
+      // bangunan boleh berubah (cth. bilik dinamakan semula kepada "Bilik 01").
+      const namaRujukan = body.nama !== undefined ? String(body.nama) : current.nama;
+      const arasRujukan = kawasan
+        ? ''
+        : body.aras !== undefined
+          ? String(body.aras)
+          : current.aras;
+      const bangunanNamaRujukan =
+        (
+          await c.env.DB.prepare('SELECT nama FROM buildings WHERE id = ?')
+            .bind(buildingId)
+            .first<{ nama: string }>()
+        )?.nama ?? '';
+      const kumpulan = kumpulanArasDaripadaKod(
+        kodRujukan,
+        namaRujukan,
+        bangunanNamaRujukan,
+        arasRujukan,
+        await bangunanKediaman(c.env.DB, buildingId)
+      );
+      set('kumpulan_aras', kumpulan?.kunci ?? null);
+      set('kumpulan_nama', kumpulan?.nama ?? null);
 
       if (assignments.length > 0) {
         await c.env.DB.prepare(
@@ -554,10 +603,91 @@ export const locationsRoute = new Hono<AppEnv>()
       return c.json(
         {
           success: false,
-          message: duplicate ? 'Kod ruang telah wujud' : e.message,
+          message: duplicate ? 'Kod lokasi telah wujud' : e.message,
         },
         duplicate ? 409 : 500
       );
+    }
+  })
+
+  // 4b. PIN LOKASI PADA IMEJ PETA KAMPUS (Luar Bangunan tiada pin bangunan)
+  .put('/:id/pin', async (c) => {
+    const id = c.req.param('id');
+
+    try {
+      const auth = getAuthUser(c);
+      if (!auth) {
+        return c.json(
+          { success: false, code: 'UNAUTHENTICATED', message: 'Sesi tidak sah. Sila log masuk semula.' },
+          401
+        );
+      }
+
+      const scope = await loadManageScope(c.env.DB, auth.id);
+      if (!scope.canManage) {
+        return c.json(
+          {
+            success: false,
+            code: 'FORBIDDEN',
+            message: 'Akses ditolak: hanya pegawai yang mengurus lokasi boleh menanda pin lokasi.',
+          },
+          403
+        );
+      }
+
+      const body = await c.req.json();
+      const mapX = Number(body?.mapX);
+      const mapY = Number(body?.mapY);
+      if (
+        !Number.isFinite(mapX) ||
+        !Number.isFinite(mapY) ||
+        mapX < 0 ||
+        mapX > 100 ||
+        mapY < 0 ||
+        mapY > 100
+      ) {
+        return c.json(
+          { success: false, message: 'Kedudukan pin tidak sah (peratus 0–100 diperlukan).' },
+          400
+        );
+      }
+
+      const current = await c.env.DB.prepare(
+        'SELECT id, department_id FROM locations WHERE id = ?'
+      )
+        .bind(id)
+        .first<{ id: string; department_id: string }>();
+
+      if (!current) {
+        return c.json({ success: false, message: 'Lokasi tidak dijumpai' }, 404);
+      }
+
+      if (!canManageLocation(scope, { id: current.id, departmentId: current.department_id })) {
+        return c.json(
+          {
+            success: false,
+            code: 'DEPARTMENT_FORBIDDEN',
+            message: 'Akses ditolak: anda hanya boleh menanda lokasi yang anda selia.',
+          },
+          403
+        );
+      }
+
+      await c.env.DB.prepare(
+        `UPDATE locations
+            SET map_x = ?, map_y = ?, updated_at = datetime('now')
+          WHERE id = ?`
+      )
+        .bind(mapX, mapY, id)
+        .run();
+
+      return c.json({
+        success: true,
+        message: 'Pin lokasi disimpan pada peta kampus',
+        data: { id, mapX, mapY },
+      });
+    } catch (e: any) {
+      return c.json({ success: false, message: e.message }, 500);
     }
   })
 
@@ -589,10 +719,18 @@ export const locationsRoute = new Hono<AppEnv>()
         }
       >();
 
+      // Label model/jenis bukan nombor pendaftaran (cth. `TV/SONY/BRAVIA`) — ditolak
+      // dan tidak disimpan sebagai aset.
+      const ditolak: string[] = [];
+
       for (const item of items) {
-        const noSiri = String(item.noSiriPendaftaran ?? '').trim();
+        const noSiri = normalisasiKodAset(item.noSiriPendaftaran);
         if (!noSiri) continue;
-        const kunci = noSiri.toUpperCase();
+        if (!kodAsetSah(noSiri)) {
+          ditolak.push(noSiri);
+          continue;
+        }
+        const kunci = noSiri;
         if (diingini.has(kunci)) continue;
 
         diingini.set(kunci, {
@@ -602,6 +740,20 @@ export const locationsRoute = new Hono<AppEnv>()
           tarikhPenempatan: item.tarikhPenempatan ? String(item.tarikhPenempatan) : null,
           statusFizikal: String(item.statusFizikal ?? 'Baik'),
         });
+      }
+
+      // Jangan kosongkan aset sedia ada jika keseluruhan senarai yang dihantar tidak sah.
+      if (items.length > 0 && diingini.size === 0 && ditolak.length > 0) {
+        return c.json(
+          {
+            success: false,
+            code: 'NO_SIRI_SAH',
+            message:
+              'Tiada No. Siri Pendaftaran sah (format KPT/PKS/H|I|R) dalam senarai — aset sedia ada tidak diubah.',
+            data: { ditolak: ditolak.length, contohDitolak: ditolak.slice(0, 5) },
+          },
+          400
+        );
       }
 
       const { results: sediaAda } = await c.env.DB.prepare(
@@ -625,7 +777,7 @@ export const locationsRoute = new Hono<AppEnv>()
       let dipadam = 0;
 
       for (const row of sediaAda ?? []) {
-        const kunci = String(row.no_siri_pendaftaran ?? '').trim().toUpperCase();
+        const kunci = normalisasiKodAset(row.no_siri_pendaftaran);
         const sasaran = diingini.get(kunci);
 
         if (!sasaran) {
@@ -687,8 +839,17 @@ export const locationsRoute = new Hono<AppEnv>()
         success: true,
         message:
           `${jumlah} aset KEW.PA-7 diselaraskan bagi lokasi ${id} ` +
-          `(${ditambah} baharu, ${dikemasKini} dikemas kini, ${sama} tidak berubah, ${dipadam} dipadam)`,
-        data: { count: jumlah, ditambah, dikemasKini, sama, dipadam },
+          `(${ditambah} baharu, ${dikemasKini} dikemas kini, ${sama} tidak berubah, ${dipadam} dipadam` +
+          `${ditolak.length > 0 ? `, ${ditolak.length} ditolak kerana bukan format KPT/PKS/H|I|R` : ''})`,
+        data: {
+          count: jumlah,
+          ditambah,
+          dikemasKini,
+          sama,
+          dipadam,
+          ditolak: ditolak.length,
+          contohDitolak: ditolak.slice(0, 5),
+        },
       });
     } catch (e: any) {
       return c.json({ success: false, message: 'Gagal menyimpan aset: ' + e.message }, 500);

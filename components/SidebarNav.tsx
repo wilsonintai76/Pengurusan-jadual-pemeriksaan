@@ -104,7 +104,7 @@ export default function SidebarNav({
           label: 'Direktori Lokasi',
           icon: MapPin,
           badge: null,
-          description: 'Makmal & Ruang Aset',
+          description: 'Makmal & Lokasi Aset',
         },
         {
           id: 'jabatan',

@@ -86,7 +86,20 @@ async function issueSession(env: Bindings, officer: OfficerRow) {
   const secret = getSecret(env);
   if (!secret) return null;
 
-  const { token, expiresAt } = await signToken({ id: officer.id, emel: officer.emel }, secret);
+  // Sesi tunggal: id sesi baharu menggantikan sesi lama pada peranti lain serta-merta.
+  const sid = crypto.randomUUID();
+  await env.DB.prepare(
+    `UPDATE officers
+        SET current_session_id = ?, last_active_at = datetime('now'), updated_at = datetime('now')
+      WHERE id = ?`
+  )
+    .bind(sid, officer.id)
+    .run();
+
+  const { token, expiresAt } = await signToken(
+    { id: officer.id, emel: officer.emel, sid },
+    secret
+  );
   const user = await loadProfile(env.DB, officer.id);
   return { token, expiresAt, user };
 }
@@ -207,6 +220,22 @@ export const authRoute = new Hono<AppEnv>()
       },
     });
   })
+
+  // 3b. LOG KELUAR — batalkan sesi aktif supaya token tidak boleh digunakan semula.
+  .post('/logout', requireAuth, async (c) => {
+    const auth = getAuthUser(c);
+    if (auth?.sessionId) {
+      await c.env.DB.prepare(
+        'UPDATE officers SET current_session_id = NULL WHERE id = ? AND current_session_id = ?'
+      )
+        .bind(auth.id, auth.sessionId)
+        .run();
+    }
+    return c.json({ success: true, message: 'Log keluar berjaya.' });
+  })
+
+  // 3c. DENYUT SESI — aktiviti UI merefresh `last_active_at` supaya had melahu adil.
+  .post('/heartbeat', requireAuth, (c) => c.json({ success: true }))
 
   // 4. TUKAR KATA LALUAN (sesi sendiri)
   .post('/password', requireAuth, async (c) => {
@@ -364,6 +393,10 @@ export const authRoute = new Hono<AppEnv>()
 
       await writeCredential(c.env, officer.id, officer.emel, newPassword);
       await setMustChangePassword(c.env.DB, officer.id, false, null);
+      // Kata laluan baharu membatalkan semua sesi sedia ada.
+      await c.env.DB.prepare('UPDATE officers SET current_session_id = NULL WHERE id = ?')
+        .bind(officer.id)
+        .run();
       await gunakanToken(c.env.DB, token);
 
       return c.json({ success: true, message: 'Kata laluan baharu telah disimpan. Sila log masuk.' });

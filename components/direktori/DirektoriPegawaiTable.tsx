@@ -157,7 +157,7 @@ export default function DirektoriPegawaiTable({
                           ))}
                           {(user.lokasiDiselia ?? []).length > 2 && (
                             <span className="inline-block font-mono text-[9px] font-bold text-slate-500">
-                              +{(user.lokasiDiselia ?? []).length - 2} ruang lagi
+                              +{(user.lokasiDiselia ?? []).length - 2} lokasi lagi
                             </span>
                           )}
                         </div>

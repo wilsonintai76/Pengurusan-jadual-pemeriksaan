@@ -34,7 +34,7 @@ export async function simpanRekodKewpa7({
     aset: { count: record.senaraiAset.length, ditambah: 0, dikemasKini: 0, sama: 0, dipadam: 0 },
     penjaga: null,
     adaPerubahan: false,
-    mesej: 'Tiada perubahan data ruang.',
+    mesej: 'Tiada perubahan data lokasi.',
   };
 
   if (createdLocation) {
@@ -71,6 +71,14 @@ export async function simpanRekodKewpa7({
 
     const aset = await dataApi.locations.replaceAssets(saved.id, assetPayload);
 
+    if (aset.ditolak > 0) {
+      const contoh = (aset.contohDitolak ?? []).join(', ');
+      showToast(
+        `${aset.ditolak} baris aset diabaikan kerana No. Siri Pendaftaran bukan format KPT/PKS/H|I|R${contoh ? ` (cth. ${contoh})` : ''}.`,
+        'info'
+      );
+    }
+
     if (record.r2Key) {
       await dataApi.kewpa7.linkDocument(record.r2Key, saved.id).catch(() => undefined);
     }
@@ -84,7 +92,11 @@ export async function simpanRekodKewpa7({
       : false;
     const adaPerubahan = asetBerubah || penjagaBerubah;
 
-    const bahagianAset = `${aset.count} aset (${aset.ditambah} baharu, ${aset.dikemasKini} dikemas kini, ${aset.sama} sama, ${aset.dipadam} dipadam)`;
+    const bahagianAset =
+      `${aset.count} aset (${aset.ditambah} baharu, ${aset.dikemasKini} dikemas kini, ${aset.sama} sama, ${aset.dipadam} dipadam)` +
+      (aset.ditolak > 0
+        ? `; ${aset.ditolak} baris diabaikan (No. Siri bukan format KPT/PKS/H|I|R)`
+        : '');
     const bahagianPenjaga = penjaga
       ? `penyelia: ${penjaga.ditambah} baharu, ${penjaga.dikemasKini} berubah, ${penjaga.dipadam} dipadam, ${penjaga.sama} sama`
       : 'penyelia: tidak disentuh (tiada pegawai dalam borang)';

@@ -135,7 +135,7 @@ export default function ClaimLocationModal({
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-purple-700 shrink-0 mt-0.5" />
             <span>
-              <strong>Kawalan Keselamatan PBAC:</strong> Sekiranya nama anda tercatat sebagai Pegawai Penjaga Ruang (*room custodian*), sistem akan secara automatik menolak permohonan demi mematuhi 1PP AM 2.4 Bab C.
+              <strong>Kawalan Keselamatan PBAC:</strong> Sekiranya nama anda tercatat sebagai Pegawai Penjaga Lokasi (*room custodian*), sistem akan secara automatik menolak permohonan demi mematuhi 1PP AM 2.4 Bab C.
             </span>
           </div>
 
@@ -145,7 +145,7 @@ export default function ClaimLocationModal({
               <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
                 <tr>
                   <th className="py-2.5 px-3">Kod & Nama Makmal</th>
-                  <th className="py-2.5 px-3">Pegawai Penjaga Ruang</th>
+                  <th className="py-2.5 px-3">Pegawai Penjaga Lokasi</th>
                   <th className="py-2.5 px-3 text-center">Kuantiti</th>
                   <th className="py-2.5 px-3 text-center">Slot Pemeriksa 1</th>
                   <th className="py-2.5 px-3 text-center">Slot Pemeriksa 2</th>
@@ -173,7 +173,7 @@ export default function ClaimLocationModal({
                           <span className="font-medium">{item.penjaga || 'Belum dinamakan'}</span>
                           {isMePenjaga && (
                             <span className="block text-[10px] font-bold text-rose-600 mt-0.5">
-                              (Ruang Jagaan Anda!)
+                              (Lokasi Jagaan Anda!)
                             </span>
                           )}
                         </td>

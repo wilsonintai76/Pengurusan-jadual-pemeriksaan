@@ -61,9 +61,15 @@ export default function DirektoriLokasiSection({
 }: DirektoriLokasiSectionProps) {
   const departments = useDepartments();
   const officers = useOfficers();
-  const registeredBuildings = useBuildings();
+  const allBuildings = useBuildings();
+  // Luar Bangunan (KAW) ialah bangunan pseudo dalaman — jangan tawarkan dalam
+  // datalist Bangunan/Blok borang lokasi.
+  const registeredBuildings = useMemo(
+    () => allBuildings.filter((building) => (building.kod || '').trim().toUpperCase() !== 'KAW'),
+    [allBuildings]
+  );
   const manageScope = useMemo(() => deriveManageScope(myAssignments), [myAssignments]);
-  // Skop jabatan (bukan semestinya jabatan sendiri) membenarkan pendaftaran ruang baharu;
+  // Skop jabatan (bukan semestinya jabatan sendiri) membenarkan pendaftaran lokasi baharu;
   // jabatan sasaran tetap disemak oleh Worker.
   const canRegisterLocation = manageScope.isAdmin || manageScope.departmentIds.length > 0;
   const canEditLocation = (loc: LocationInfo) => canManageLocation(manageScope, loc);
@@ -446,7 +452,7 @@ export default function DirektoriLokasiSection({
   const filteredLocations = useMemo(() => {
     const kataKunci = searchTerm.toLowerCase();
     return locations.filter((loc) => {
-      // Carian meliputi SEMUA penjaga ruang, bukan hanya penjaga pertama.
+      // Carian meliputi SEMUA penjaga lokasi, bukan hanya penjaga pertama.
       const namaPenjaga = (loc.pegawaiBertanggungjawabList ?? [])
         .map((pegawai) => pegawai.nama)
         .join(' ')
@@ -462,7 +468,7 @@ export default function DirektoriLokasiSection({
       const jenis = jenisKodLokasi(loc.kodRuang);
       const matchDept = selectedDept ? loc.jabatan === selectedDept : true;
       const matchJenis = selectedJenis ? jenis === selectedJenis : true;
-      // Bangunan & aras hanya bermakna bagi ruang bangunan (BGN); luar bangunan tiada aras.
+      // Bangunan & aras hanya bermakna bagi lokasi bangunan (BGN); luar bangunan tiada aras.
       const bangunanBerkenaan = selectedJenis === 'KAW' ? false : jenis !== 'KAW';
       const matchBangunan =
         selectedBangunan && bangunanBerkenaan ? loc.bangunan === selectedBangunan : true;
@@ -509,7 +515,7 @@ export default function DirektoriLokasiSection({
     [locations]
   );
 
-  /** Aras yang wujud pada ruang bangunan, ditapis mengikut jabatan & bangunan terpilih. */
+  /** Aras yang wujud pada lokasi bangunan, ditapis mengikut jabatan & bangunan terpilih. */
   const senaraiAras = useMemo(() => {
     const set = new Set<string>();
     locations.forEach((loc) => {
@@ -539,7 +545,7 @@ export default function DirektoriLokasiSection({
     const belumDaftar = total - berjadual.length;
     const totalAset = locations.reduce((acc, curr) => acc + (curr.anggaranAset || 0), 0);
 
-    // Pegawai unik yang benar-benar menyelia sekurang-kurangnya satu ruang.
+    // Pegawai unik yang benar-benar menyelia sekurang-kurangnya satu lokasi.
     // Satu penyelia boleh menjaga beberapa lokasi — kira nama unik, bukan bilangan baris.
     const namaPenyelia = new Set<string>();
     locations.forEach((lokasi) => {
@@ -570,9 +576,9 @@ export default function DirektoriLokasiSection({
     };
   }, [locations]);
 
-  // Export CSV — semua penjaga ruang disenaraikan (bukan penjaga pertama sahaja)
+  // Export CSV — semua penjaga lokasi disenaraikan (bukan penjaga pertama sahaja)
   const handleExportCSV = () => {
-    let csv = 'Bil,Kod Ruang,Nama Lokasi,Jabatan,Bangunan,Aras,Pegawai Penjaga,Jawatan Penjaga,Emel,Telefon,Anggaran Aset,Status Pemeriksaan\n';
+    let csv = 'Bil,Kod Lokasi,Nama Lokasi,Jabatan,Bangunan,Aras,Pegawai Penjaga,Jawatan Penjaga,Emel,Telefon,Anggaran Aset,Status Pemeriksaan\n';
     filteredLocations.forEach((loc, idx) => {
       const penjaga = loc.pegawaiBertanggungjawabList ?? [];
       const nama = penjaga.length ? penjaga.map((p) => p.nama).join('; ') : loc.penjaga;
@@ -696,7 +702,7 @@ export default function DirektoriLokasiSection({
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-        {/* Liputan Penyelia Lokasi — pentadbir boleh semak ruang yang belum ada penyelia */}
+        {/* Liputan Penyelia Lokasi — pentadbir boleh semak lokasi yang belum ada penyelia */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Liputan Penyelia (bilangan lokasi):
@@ -759,7 +765,7 @@ export default function DirektoriLokasiSection({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari kod ruang, nama, penjaga, blok..."
+              placeholder="Cari kod lokasi, nama, penjaga, blok..."
               className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400 transition"
             />
           </div>
@@ -971,7 +977,7 @@ export default function DirektoriLokasiSection({
               <MapIcon className="w-3.5 h-3.5 text-amber-800" />
               <span>Peta Visual Interaktif</span>
               <span className="text-[10px] bg-slate-900 text-amber-300 font-mono px-1.5 py-0.2 rounded font-bold">
-                {filteredLocations.length} Ruang
+                {filteredLocations.length} Lokasi
               </span>
             </button>
             <button
@@ -996,7 +1002,7 @@ export default function DirektoriLokasiSection({
           {viewMode === 'map' ? (
             <span className="flex items-center gap-1.5 text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Peta Imej Kampus Aktif &bull; Klik bangunan untuk lihat senarai ruang (tanpa GPS)</span>
+              <span>Peta Imej Kampus Aktif &bull; Klik bangunan untuk lihat senarai lokasi (tanpa GPS)</span>
             </span>
           ) : viewMode === 'bangunan' ? (
             <span className="flex items-center gap-1.5 text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
@@ -1022,6 +1028,7 @@ export default function DirektoriLokasiSection({
       ) : viewMode === 'bangunan' ? (
         <DirektoriBangunanMapView
           canManage={manageScope.isAdmin}
+          locations={locations}
           onShowToast={onShowToast}
           onBuildingsChanged={onRefresh}
         />

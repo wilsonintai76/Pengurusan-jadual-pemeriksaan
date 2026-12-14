@@ -17,7 +17,7 @@ interface ScheduleModalProps {
 }
 
 /**
- * Daftar jadual = PPAJ pilih RUANG (jabatan sendiri) + SIRI sahaja.
+ * Daftar jadual = PPAJ pilih LOKASI (jabatan sendiri) + SIRI sahaja.
  * Tarikh ditetapkan kemudian oleh Penyelia Lokasi; pemeriksa menuntut slot sendiri.
  */
 export default function ScheduleModal({
@@ -65,7 +65,7 @@ export default function ScheduleModal({
     [locations, jabatan]
   );
 
-  /** Ruang biasa yang belum mempunyai jadual dalam sesi semasa (satu ruang = satu jadual). */
+  /** Lokasi biasa yang belum mempunyai jadual dalam sesi semasa (satu lokasi = satu jadual). */
   const availableLocations = useMemo(() => {
     const terjadual = new Set(
       schedules
@@ -97,6 +97,14 @@ export default function ScheduleModal({
     });
     return [...map.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'ms', { numeric: true }));
   }, [departmentLocations, schedules]);
+
+  /** Semua lokasi jabatan ini tergolong dalam kumpulan asrama (jadual ikut aras). */
+  const semuaLokasiBerkumpulan = useMemo(
+    () =>
+      departmentLocations.length > 0 &&
+      departmentLocations.every((item) => Boolean(item.kumpulanAras)),
+    [departmentLocations]
+  );
 
   const sasaran = useMemo(
     () => kiraSasaranSiri(schedules, departmentLocations.length || 0, jabatan),
@@ -148,8 +156,12 @@ export default function ScheduleModal({
       setErrorMsg('Sila pilih jabatan / unit.');
       return;
     }
-    if (kumpulanDipilih.length === 0 && !lokasiId) {
-      setErrorMsg('Sila pilih ruang atau aras asrama yang akan diperiksa.');
+    if (kumpulanDipilih.length === 0 && (!lokasiId || semuaLokasiBerkumpulan)) {
+      setErrorMsg(
+        semuaLokasiBerkumpulan
+          ? 'Sila pilih sekurang-kurangnya satu aras asrama yang akan diperiksa.'
+          : 'Sila pilih lokasi atau aras asrama yang akan diperiksa.'
+      );
       return;
     }
 
@@ -186,8 +198,8 @@ export default function ScheduleModal({
             </h3>
             <p className="text-xs text-slate-500">
               {isEdit
-                ? 'Tarikh ditetapkan oleh Penyelia Lokasi bagi ruang yang diselia.'
-                : 'Pilih ruang jabatan anda + siri pemeriksaan. Tarikh & pemeriksa diurus kemudian.'}
+                ? 'Tarikh ditetapkan oleh Penyelia Lokasi bagi lokasi yang diselia.'
+                : 'Pilih lokasi jabatan anda + siri pemeriksaan. Tarikh & pemeriksa diurus kemudian.'}
             </p>
           </div>
           <button
@@ -264,7 +276,7 @@ export default function ScheduleModal({
                   type="text"
                   value={catatan}
                   onChange={(e) => setCatatan(e.target.value)}
-                  placeholder="cth: pemeriksaan bersama Penjaga Ruang pada waktu pagi."
+                  placeholder="cth: pemeriksaan bersama Penjaga Lokasi pada waktu pagi."
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                 />
               </div>
@@ -304,28 +316,39 @@ export default function ScheduleModal({
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    Ruang Diperiksa <span className="text-rose-500">*</span>
+                    Lokasi <span className="text-rose-500">*</span>
                   </label>
                   <select
-                    value={lokasiId}
+                    value={semuaLokasiBerkumpulan ? '' : lokasiId}
                     onChange={(e) => setLokasiId(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                    required={!semuaLokasiBerkumpulan}
+                    disabled={semuaLokasiBerkumpulan}
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 ${
+                      semuaLokasiBerkumpulan
+                        ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                        : 'bg-white'
+                    }`}
                   >
-                    <option value="">— Pilih Ruang —</option>
+                    <option value="">
+                      {semuaLokasiBerkumpulan ? '— Ikut aras (pilih di bawah) —' : '— Pilih Lokasi —'}
+                    </option>
                     {availableLocations.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.kodRuang} — {item.nama}
                       </option>
                     ))}
                   </select>
-                  {availableLocations.length === 0 ? (
+                  {semuaLokasiBerkumpulan ? (
+                    <p className="mt-1 text-[10px] font-semibold text-indigo-700">
+                      Unit kediaman dijadualkan mengikut aras — pilih aras di bawah.
+                    </p>
+                  ) : availableLocations.length === 0 ? (
                     <p className="mt-1 text-[10px] font-semibold text-emerald-700">
-                      Semua ruang jabatan ini sudah dijadualkan bagi sesi {tahun}.
+                      Semua lokasi jabatan ini sudah dijadualkan bagi sesi {tahun}.
                     </p>
                   ) : (
                     <p className="mt-1 text-[10px] text-slate-500">
-                      {availableLocations.length} ruang belum dijadualkan · setiap ruang diperiksa
+                      {availableLocations.length} lokasi belum dijadualkan · setiap lokasi diperiksa
                       sekali sahaja
                     </p>
                   )}
@@ -355,7 +378,7 @@ export default function ScheduleModal({
                         <span
                           className={`block text-[10px] ${aktif ? 'text-amber-300' : 'text-slate-500'}`}
                         >
-                          {bulanSiri(item, takwim)} · {bil} ruang
+                          {bulanSiri(item, takwim)} · {bil} lokasi
                         </span>
                       </button>
                     );
@@ -369,7 +392,7 @@ export default function ScheduleModal({
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] text-emerald-900">
                   <div>
-                    <span className="block text-emerald-700">Ruang jabatan</span>
+                    <span className="block text-emerald-700">Lokasi jabatan</span>
                     <strong className="font-mono text-sm">{departmentLocations.length}</strong>
                   </div>
                   <div>
@@ -393,7 +416,7 @@ export default function ScheduleModal({
                 </div>
                 <p className="text-[10px] text-emerald-800">
                   Siri dicadangkan: <strong>{SIRI_LABEL[sasaran.siriDicadangkan]}</strong> (
-                  {bulanSiri(sasaran.siriDicadangkan, takwim)}) — siri dengan ruang paling sedikit.
+                  {bulanSiri(sasaran.siriDicadangkan, takwim)}) — siri dengan lokasi paling sedikit.
                 </p>
               </div>
 
@@ -473,7 +496,7 @@ export default function ScheduleModal({
                   type="text"
                   value={catatan}
                   onChange={(e) => setCatatan(e.target.value)}
-                  placeholder="cth: keutamaan ruang berisiko tinggi."
+                  placeholder="cth: keutamaan lokasi berisiko tinggi."
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
                 />
               </div>

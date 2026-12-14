@@ -102,7 +102,10 @@ Sila ekstrak maklumat berikut daripada dokumen KEW.PA-7 dan pulangkan format JSO
 }
 PENTING: Pulangkan RAW JSON sahaja tanpa markdown formatting.
 PERATURAN KOD LOKASI: salin tepat seperti tercetak. Bangunan (BGN) = 130101 / BGN / BLOK / ARAS / BILIK.
-Luar Bangunan (KAW) = 130101 / KAW / KOD KAWASAN (tiada blok, tiada aras). Jangan tukar KAW menjadi BGN.`;
+Luar Bangunan (KAW) = 130101 / KAW / KOD TEMPAT (tiada blok, tiada aras). Jangan tukar KAW menjadi BGN.
+PERATURAN NO. SIRI PENDAFTARAN: mesti bermula dengan KPT/PKS/H, KPT/PKS/I atau KPT/PKS/R (cth. KPT/PKS/H/07/13).
+JANGAN masukkan jenama/model/spesifikasi (cth. TV/SONY/BRAVIA, TYPE/YORK/24000, MOUNTED/ACSON/AWM15GN) sebagai noSiriPendaftaran.
+Jika no. siri pendaftaran tiada pada baris itu, jangan cipta baris aset baharu.`;
 
         // Call Cloudflare Workers AI Vision / Text endpoint (Free Tier: 10,000 Neurons/day)
         const isImage = mimeType.startsWith('image/');

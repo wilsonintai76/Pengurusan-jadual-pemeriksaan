@@ -32,6 +32,11 @@ if (typeof window !== 'undefined') purgeLegacyLocalSession();
 /** Selaras dengan `MIN_PASSWORD_LENGTH` pada Worker (`backend/src/lib/auth.ts`). */
 export const MIN_PASSWORD_LENGTH = 8;
 
+/** Had melahu klien — selaras dengan `IDLE_TIMEOUT_MS` pada Worker (30 minit). */
+export const SESI_MELAHU_MS = 30 * 60 * 1000;
+/** Selang denyutan sesi semasa pengguna aktif (kemas kini `last_active_at` di Worker). */
+export const DENYUT_SESI_MS = 5 * 60 * 1000;
+
 /** Dipancarkan apabila Worker menolak token (sesi tamat / tidak sah). */
 export const UNAUTHORIZED_EVENT = 'ejas:unauthorized';
 
@@ -97,6 +102,44 @@ export function clearSession(): void {
   saveUser(null);
 }
 
+/**
+ * Log keluar: batalkan sesi pada Worker dahulu (supaya token tidak boleh digunakan
+ * semula), kemudian kosongkan storan sesi tab ini.
+ */
+export function tamatkanSesi(): void {
+  const headers = authHeaders();
+  if (headers.authorization) {
+    void fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', headers }).catch(() => {
+      // Rangkaian gagal — token tetap dikosongkan pada pelayar.
+    });
+  }
+  clearSession();
+}
+
+/**
+ * Denyut sesi: memanjangkan had melahu di Worker dan mengesan sesi yang telah
+ * diambil alih peranti lain (401 SESSION_REVOKED).
+ */
+export async function denyutSesi(): Promise<void> {
+  if (!getAuthToken()) return;
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/auth/heartbeat`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    if (response.status === 401 && typeof window !== 'undefined') {
+      const payload: any = await response.json().catch(() => null);
+      window.dispatchEvent(
+        new CustomEvent(UNAUTHORIZED_EVENT, {
+          detail: { code: payload?.code, message: payload?.message },
+        })
+      );
+    }
+  } catch {
+    // Abaikan: permintaan seterusnya akan mengemas kini aktiviti.
+  }
+}
+
 interface AuthUserRow {
   id: string;
   nama: string;
@@ -156,11 +199,15 @@ async function authRequest<T>(path: string, body?: unknown, notifyUnauthorized =
     );
   }
 
-  if (notifyUnauthorized && response.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  }
-
   const payload: any = await response.json().catch(() => null);
+
+  if (notifyUnauthorized && response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(UNAUTHORIZED_EVENT, {
+        detail: { code: payload?.code, message: payload?.message },
+      })
+    );
+  }
 
   if (!response.ok || payload?.success === false) {
     throw new AuthApiError(
@@ -221,6 +268,18 @@ export async function fetchAuthMeta(): Promise<AuthMeta | null> {
 
   try {
     const response = await fetch(`${API_BASE_URL}/api/auth/me`, { headers: { ...authHeaders() } });
+
+    if (response.status === 401) {
+      const payload: any = await response.json().catch(() => null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(UNAUTHORIZED_EVENT, {
+            detail: { code: payload?.code, message: payload?.message },
+          })
+        );
+      }
+      return null;
+    }
     if (!response.ok) return null;
 
     const payload: any = await response.json().catch(() => null);

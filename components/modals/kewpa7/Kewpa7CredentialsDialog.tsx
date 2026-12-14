@@ -19,7 +19,7 @@ export default function Kewpa7CredentialsDialog({
           <div>
             <h3 className="font-bold text-sm">Pegawai berjaya didaftarkan</h3>
             <p className="text-[11px] text-emerald-100">
-              KEW.PA-7 disimpan dan pegawai dilantik sebagai Penyelia Lokasi ruang ini.
+              KEW.PA-7 disimpan dan pegawai dilantik sebagai Penyelia Lokasi bagi lokasi ini.
             </p>
           </div>
         </div>

@@ -47,7 +47,7 @@ export function parseKodLokasi(code: string): KodLokasiSegments {
   const kodRuang = parts[0] ?? '';
   const kategoriKod = parts[1] ?? '';
 
-  // Kawasan terbuka: hanya tiga segmen — segmen ketiga ialah kod kawasan, bukan bangunan.
+  // Kawasan terbuka: hanya tiga segmen — segmen ketiga ialah kod tempat, bukan bangunan.
   if (kategoriKod.toUpperCase() === KOD_KAWASAN) {
     return { kodRuang, kategoriKod, bangunan: '', aras: '', bilik: parts[2] ?? '' };
   }

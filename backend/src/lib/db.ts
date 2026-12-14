@@ -86,7 +86,14 @@ export async function resolveAssetCategoryId(
   return fallback;
 }
 
-/** Resolves a building by id, code or name, creating one when it is new. */
+/**
+ * Resolves a building by id, code or name, creating one when it is new.
+ *
+ * `kod` disemak sebelum `nama`: segmen bangunan KEW.PA-7 (cth. `BSA1`) ialah kod
+ * bangunan. Jika rekod bernama sama tetapi berkod lain wujud (pendua), padanan kod
+ * mengekalkan ruang pada bangunan berdaftar yang betul; ruang yang terpaut pada
+ * rekod pendua dibaiki melalui `POST /api/buildings/:id/rooms`.
+ */
 export async function ensureBuildingId(
   db: DB,
   value: string | null | undefined
@@ -98,7 +105,11 @@ export async function ensureBuildingId(
       (await firstId(db, 'SELECT id FROM buildings WHERE kod = ? COLLATE NOCASE LIMIT 1', trimmed)) ??
       (await firstId(
         db,
-        'SELECT id FROM buildings WHERE nama = ? COLLATE NOCASE LIMIT 1',
+        // Bangunan pseudo KAW tidak boleh dipadankan ikut nama: namanya sama dengan
+        // kategori "Luar Bangunan", jadi ruang BGN bernama itu akan tersalah paut.
+        `SELECT id FROM buildings
+          WHERE nama = ? COLLATE NOCASE AND kod <> 'KAW'
+          LIMIT 1`,
         trimmed
       ));
     if (found) return found;
@@ -107,10 +118,10 @@ export async function ensureBuildingId(
   const id = `BGN-${Date.now().toString(36).toUpperCase()}`;
   await db
     .prepare(
-      `INSERT INTO buildings (id, kod, nama, kampus_zon)
-       VALUES (?, ?, ?, ?)`
+      `INSERT INTO buildings (id, kod, nama)
+       VALUES (?, ?, ?)`
     )
-    .bind(id, id, trimmed || 'Bangunan Tidak Dinyatakan', 'Zon Lain')
+    .bind(id, id, trimmed || 'Bangunan Tidak Dinyatakan')
     .run();
 
   return id;
@@ -118,7 +129,7 @@ export async function ensureBuildingId(
 
 /** Bangunan pseudo bagi luar bangunan (`130101 / KAW / 01`) — tiada blok sebenar. */
 export const KAWASAN_BUILDING_ID = 'BGN-KAW';
-export const KAWASAN_BUILDING_NAMA = 'Luar Bangunan (KAW)';
+export const KAWASAN_BUILDING_NAMA = 'Luar Bangunan';
 export const KAWASAN_ROOM_CATEGORY = 'Luar Bangunan';
 
 /** `130101 / KAW / 01` ialah luar bangunan, bukan ruang dalam bangunan. */
@@ -144,8 +155,8 @@ export async function ensureKawasanBuildingId(db: DB): Promise<string> {
 
   await db
     .prepare(
-      `INSERT OR IGNORE INTO buildings (id, kod, nama, kampus_zon)
-       VALUES (?, 'KAW', ?, 'Zon Lain')`
+      `INSERT OR IGNORE INTO buildings (id, kod, nama)
+       VALUES (?, 'KAW', ?)`
     )
     .bind(KAWASAN_BUILDING_ID, KAWASAN_BUILDING_NAMA)
     .run();

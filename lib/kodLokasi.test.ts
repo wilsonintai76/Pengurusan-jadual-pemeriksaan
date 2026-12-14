@@ -36,7 +36,7 @@ describe('parseKodLokasi', () => {
     expect(parseKodLokasi('')).toMatchObject({ kodRuang: '', bangunan: '', aras: '' });
   });
 
-  it('kawasan terbuka (KAW) tiada bangunan/aras — segmen ketiga ialah kod kawasan', () => {
+  it('kawasan terbuka (KAW) tiada bangunan/aras — segmen ketiga ialah kod tempat', () => {
     expect(parseKodLokasi('130101 / KAW / 01')).toEqual({
       kodRuang: '130101',
       kategoriKod: 'KAW',

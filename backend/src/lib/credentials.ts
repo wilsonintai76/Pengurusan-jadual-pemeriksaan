@@ -162,6 +162,10 @@ export async function issueCredentials(
   const temporaryPassword = generateTemporaryPassword();
   await writeCredential(env, officerId, emel, temporaryPassword);
   await setMustChangePassword(env.DB, officerId, true, issuedBy ?? null);
+  // Kredensial baharu membatalkan sesi aktif (cth. pentadbir set semula kata laluan).
+  await env.DB.prepare('UPDATE officers SET current_session_id = NULL WHERE id = ?')
+    .bind(officerId)
+    .run();
   return {
     username: emel.split('@')[0],
     temporaryPassword,

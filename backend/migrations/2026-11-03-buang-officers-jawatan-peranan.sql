@@ -126,7 +126,7 @@ SELECT
   l.department_id AS jabatan,
   d.nama AS namaJabatan,
   rc.nama AS kategoriRuang,
-  b.nama AS bangunan,
+  CASE WHEN l.category_id = 'LUAR_BANGUNAN' THEN '' ELSE b.nama END AS bangunan,
   l.aras,
   l.kumpulan_aras AS kumpulanAras,
   l.kumpulan_nama AS kumpulanNama,

@@ -9,7 +9,6 @@ interface BuildingRow {
   id: string;
   kod: string;
   nama: string;
-  kampusZon: string;
   mapX: number | null;
   mapY: number | null;
   mapW: number | null;
@@ -22,7 +21,6 @@ const BUILDING_FIELDS = `
     b.id,
     b.kod,
     b.nama,
-    b.kampus_zon AS kampusZon,
     b.map_x AS mapX,
     b.map_y AS mapY,
     b.map_w AS mapW,
@@ -103,7 +101,7 @@ function parseMapPercent(value: unknown): { provided: boolean; value: number | n
 
 /**
  * Bangunan & blok kampus. Setiap lokasi (KEW.PA-7) merujuk satu bangunan melalui
- * `locations.building_id`; pentadbir boleh membetulkan nama/zon serta meletakkan
+ * `locations.building_id`; pentadbir boleh membetulkan nama/kod serta meletakkan
  * pin bangunan pada peta satelit langsung.
  */
 export const buildingsRoute = new Hono<AppEnv>()
@@ -216,23 +214,13 @@ export const buildingsRoute = new Hono<AppEnv>()
         kod = await uniqueCode(c.env.DB, nama);
       }
 
-      const kampusZon = String(body?.kampusZon ?? '').trim() || 'Zon Lain';
       const id = `BGN-${Date.now().toString(36).toUpperCase()}`;
 
       await c.env.DB.prepare(
-        `INSERT INTO buildings (id, kod, nama, kampus_zon, map_x, map_y, map_w, map_h)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO buildings (id, kod, nama, map_x, map_y, map_w, map_h)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(
-          id,
-          kod,
-          nama,
-          kampusZon,
-          mapX.value,
-          mapY.value,
-          mapW.value ?? 0,
-          mapH.value ?? 0
-        )
+        .bind(id, kod, nama, mapX.value, mapY.value, mapW.value ?? 0, mapH.value ?? 0)
         .run();
 
       const auth = getAuthUser(c);
@@ -269,7 +257,7 @@ export const buildingsRoute = new Hono<AppEnv>()
     }
   })
 
-  // 3. KEMAS KINI BANGUNAN (nama, kod, zon, pin peta)
+  // 3. KEMAS KINI BANGUNAN (nama, kod, pin peta)
   .put('/:id', requireRole('PENTADBIR_SISTEM'), async (c) => {
     try {
       const id = c.req.param('id');
@@ -330,10 +318,6 @@ export const buildingsRoute = new Hono<AppEnv>()
         set('kod', kod);
       }
 
-      if (body?.kampusZon !== undefined) {
-        set('kampus_zon', String(body.kampusZon).trim() || 'Zon Lain');
-      }
-
       const mapFields: Array<[string, unknown, string]> = [
         ['mapX', body?.mapX, 'map_x'],
         ['mapY', body?.mapY, 'map_y'],
@@ -389,7 +373,78 @@ export const buildingsRoute = new Hono<AppEnv>()
     }
   })
 
-  // 4. PADAM BANGUNAN (disekat jika masih mempunyai ruang berdaftar)
+  // 4. PAUTKAN RUANG KEPADA BANGUNAN (baiki ruang yang terpaut pada rekod pendua)
+  .post('/:id/rooms', requireRole('PENTADBIR_SISTEM'), async (c) => {
+    try {
+      const id = c.req.param('id');
+      const current = await c.env.DB.prepare(SELECT_ONE).bind(id).first<BuildingRow>();
+      if (!current) {
+        return c.json({ success: false, code: 'NOT_FOUND', message: 'Bangunan tidak dijumpai.' }, 404);
+      }
+
+      const body = await c.req.json().catch(() => ({}));
+      const raw = Array.isArray(body?.locationIds) ? body.locationIds : [];
+      const locationIds = Array.from(
+        new Set(raw.map((value: unknown) => String(value ?? '').trim()).filter(Boolean))
+      ).slice(0, 500);
+      if (locationIds.length === 0) {
+        return c.json(
+          { success: false, code: 'INVALID_INPUT', message: 'Tiada lokasi dipilih untuk dipautkan.' },
+          400
+        );
+      }
+
+      const placeholders = locationIds.map(() => '?').join(', ');
+      const dijangka = await c.env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM locations WHERE id IN (${placeholders})`
+      )
+        .bind(...locationIds)
+        .first<{ n: number }>();
+      if (Number(dijangka?.n ?? 0) === 0) {
+        return c.json(
+          { success: false, code: 'NOT_FOUND', message: 'Lokasi yang dipilih tidak dijumpai.' },
+          404
+        );
+      }
+
+      const hasil = await c.env.DB.prepare(
+        `UPDATE locations SET building_id = ?, updated_at = datetime('now')
+          WHERE id IN (${placeholders})`
+      )
+        .bind(id, ...locationIds)
+        .run();
+      const moved = Number(hasil.meta?.changes ?? 0);
+
+      const auth = getAuthUser(c);
+      await recordAudit(c.env.DB, {
+        actorId: auth?.id ?? null,
+        actorName: auth?.emel ?? 'sistem',
+        actedAsRole: auth?.role ?? 'Pentadbir Sistem',
+        action: 'building:assign-rooms',
+        departmentId: auth?.dept ?? 'PENTADBIRAN',
+        decision: 'PERMIT',
+        policyId: 'POL_ORGANISATION_DIRECTORY',
+        resourceId: id,
+        notes: `${moved} lokasi dipautkan kepada bangunan ${current.kod} (${current.nama}).`,
+      });
+
+      return c.json({
+        success: true,
+        message: `${moved} lokasi dipautkan kepada ${current.nama}.`,
+        data: {
+          moved,
+          building: await c.env.DB.prepare(SELECT_ONE).bind(id).first<BuildingRow>(),
+        },
+      });
+    } catch (e: any) {
+      return c.json(
+        { success: false, message: 'Ralat memautkan lokasi: ' + e.message },
+        500
+      );
+    }
+  })
+
+  // 5. PADAM BANGUNAN (disekat jika masih mempunyai ruang berdaftar)
   .delete('/:id', requireRole('PENTADBIR_SISTEM'), async (c) => {
     try {
       const id = c.req.param('id');
@@ -403,7 +458,7 @@ export const buildingsRoute = new Hono<AppEnv>()
           {
             success: false,
             code: 'IN_USE',
-            message: `Bangunan ${current.kod} masih mempunyai ${current.totalLokasi} ruang berdaftar. Pindahkan ruang tersebut ke bangunan lain dahulu.`,
+            message: `Bangunan ${current.kod} masih mempunyai ${current.totalLokasi} lokasi berdaftar. Pindahkan lokasi tersebut ke bangunan lain dahulu.`,
           },
           409
         );
@@ -432,7 +487,7 @@ export const buildingsRoute = new Hono<AppEnv>()
           success: false,
           code: referenced ? 'IN_USE' : 'DELETE_FAILED',
           message: referenced
-            ? 'Bangunan tidak boleh dipadam kerana masih dirujuk oleh ruang berdaftar.'
+            ? 'Bangunan tidak boleh dipadam kerana masih dirujuk oleh lokasi berdaftar.'
             : 'Ralat memadam bangunan: ' + e.message,
         },
         referenced ? 409 : 500

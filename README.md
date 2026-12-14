@@ -50,9 +50,26 @@ sebelum ia sampai ke borang:
 - Kod yang terpotong pada baris baharu disambung (cth. `130101 / KAW` + `01`, dan
   `… / JKM1 / 01` + `B04` → `… / JKM1 / 01 / B04`).
 - Medan lain yang tersambung selepas kod (`Bahagian:`, `Tarikh:`, …) dipotong.
-- Kod tidak sah (cth. `JKM/BGN`, `130101 / KAW` tanpa kod kawasan) dipulangkan sebagai `''`
+- Kod tidak sah (cth. `JKM/BGN`, `130101 / KAW` tanpa kod tempat) dipulangkan sebagai `''`
   dan muncul dalam `missingFields` — pentadbir mengisi sendiri, bukan menyimpan kod yang diteka.
 - Prompt AI menyatakan kedua-dua bentuk dan melarang menukar `KAW` menjadi `BGN` (atau sebaliknya).
+
+#### No. Siri Pendaftaran aset (label mesti betul)
+
+[`backend/src/lib/kodAset.ts`](backend/src/lib/kodAset.ts) mengesahkan setiap baris aset:
+**No. Siri Pendaftaran mesti bermula `KPT/PKS/H`, `KPT/PKS/I` atau `KPT/PKS/R`** (cth.
+`KPT/PKS/H/07/13`). Awalan lain (cth. `KPM/...`) dan label model ditolak.
+
+- Label jenama/model/spesifikasi (cth. `TV/SONY/BRAVIA`, `TYPE/YORK/24000`,
+  `MOUNTED/ACSON/AWM15GN`, `OSCILLOSCOPE/GWINSTEK/GDS-2062`) **bukan** nombor pendaftaran —
+  ia ditolak daripada senarai aset dan dilaporkan sebagai `ditolak`/`NO_SIRI_TIDAK_SAH`
+  semasa semakan KEW.PA-7.
+- `PUT /api/locations/:id/assets` mengabaikan baris tidak sah dan memulangkan
+  `data.ditolak` + `contohDitolak`; jika **semua** baris tidak sah, permintaan ditolak
+  (`400 NO_SIRI_SAH`) supaya aset sedia ada tidak dikosongkan.
+- Semasa muat naik (`POST /api/kewpa7/extract`), baris yang No. Siri-nya bukan format
+  `KPT/PKS/H|I|R` ditapis keluar sebelum dipaparkan; UI memaparkan bilangan dan contoh
+  (`asetDiabaikan`) yang diabaikan. Prompt AI turut melarang label model sebagai No. Siri.
 
 #### Susun atur borang sebenar (baris aset & blok tandatangan)
 
@@ -170,10 +187,14 @@ Kod lokasi mempunyai **dua bentuk** — borang menyediakan pemilih **Jenis Lokas
 | **BGN** (Bangunan) | `130101 / BGN / JKM1 / 01 / B09` | 5 | `JKM1` | `Aras 1` |
 | **KAW** (Luar Bangunan) | `130101 / KAW / 01` | 3 | — (tiada) | — (tiada) |
 
-Bagi `KAW`, segmen ketiga ialah **kod kawasan**, bukan blok. Luar bangunan disimpan tanpa
-bangunan/aras dan dikumpulkan di bawah bangunan pseudo `BGN-KAW` — **Luar Bangunan (KAW)** —
-supaya `locations.building_id` (NOT NULL) kekal sah tanpa mencipta bangunan palsu seperti `01` atau `JSKK`.
-Kategori ruangnya `Luar Bangunan` (`LUAR_BANGUNAN`).
+Bagi `KAW`, segmen ketiga ialah **kod tempat** (lokasi), bukan blok atau aras — setiap kod
+(`... / KAW / 01`, `... / KAW / JSKK`) ialah **satu lokasi berasingan**. Luar bangunan disimpan tanpa
+bangunan/aras (medan **Bangunan dikosongkan** dalam Direktori Lokasi) dan dikumpulkan di bawah
+bangunan pseudo `BGN-KAW` — **Luar Bangunan (KAW)** — supaya `locations.building_id` (NOT NULL) kekal
+sah tanpa mencipta bangunan palsu seperti `01` atau `JSKK`. Bangunan pseudo ini tidak dipin, tetapi
+setiap lokasi luar bangunan boleh ditanda **pin lokasi sendiri** pada Peta Bangunan
+(`locations.map_x` / `map_y`); Peta Visual Interaktif memaparkan pin tersebut dan
+memfokuskan lokasi apabila diklik. Kategori ruangnya `Luar Bangunan` (`LUAR_BANGUNAN`).
 
 | Medan | Sumber |
 | --- | --- |
@@ -268,17 +289,29 @@ tepat pada sebarang saiz skrin. Nama bangunan di sini menjadi sumber lajur **Ban
 dan medan **Bangunan / Blok** borang lokasi mencadangkan bangunan berdaftar melalui `datalist`.
 Jika imej belum dimuat naik, peta memaparkan kad arahan ke Tetapan (tiada peta luar/GPS).
 
+Ruang dipautkan kepada bangunan melalui `locations.building_id` (bukan nama paparan). `ensureBuildingId`
+memadankan **kod** bangunan dahulu kerana segmen bangunan KEW.PA-7 (cth. `BSA1`) ialah kod. Jika rekod
+pendua wujud (cth. satu bangunan bernama `BSA1` daripada muat naik KEW.PA-7 dan satu lagi berkod `BSA1`
+dengan nama penuh seperti *Bangunan Staf Akademik 1*), pin mungkin ditanda pada satu rekod manakala ruang
+terpaut pada rekod yang lain. Peta Bangunan mengesan keadaan ini dan memaparkan amaran **“N ruang … masih
+terpaut pada bangunan lain”** beserta butang **Pautkan ruang ke bangunan ini**
+(`POST /api/buildings/:id/rooms`); selepas ruang dipindahkan, rekod pendua yang kosong boleh dipadam.
+
 **Peta Visual Interaktif** (tab di Direktori Lokasi) turut menggunakan imej kampus yang sama — **tiada GPS
-atau kebenaran lokasi peranti**. Ruang dikumpul di bawah bangunan yang ditanda: warna kotak/pin mengikut
-status agregat ruang (hijau = semua selesai, kuning = ada ruang sedang diperiksa, kelabu = belum mula),
-klik bangunan untuk menapis senarai ruang, dan klik ruang untuk zum ke bangunan berkaitan. Bangunan yang
-mempunyai ruang tetapi belum ditanda dipaparkan sebagai amaran beserta senarai nama.
+atau kebenaran lokasi peranti**. Ruang dikumpul di bawah bangunan mengikut `building_id` yang sama dengan
+kiraan **Peta Bangunan** (nama hanya sandaran untuk rekod lama): warna kotak/pin mengikut status agregat
+ruang (hijau = semua selesai, kuning = ada ruang sedang diperiksa, kelabu = belum mula), klik bangunan
+untuk menapis senarai ruang, dan klik ruang untuk zum ke bangunan berkaitan. Bangunan yang mempunyai
+ruang tetapi belum ditanda dipaparkan sebagai amaran beserta senarai nama.
 
 **Butang KEW.PA-7 (ikon sahaja)** berada dalam lajur **Bil. Aset** = muat turun **CSV** senarai aset ruang itu (bukan PDF):
 `Bil, No. Siri Pendaftaran, Keterangan Aset` — tiga lajur sahaja, mencukupi untuk **Daftar Pemeriksaan**
 dalam Sistem Pengurusan Aset Alih. Sumber
 `GET /api/locations/:id/assets`; pembina CSV di [`lib/assetCsv.ts`](lib/assetCsv.ts) (BOM UTF-8 supaya Excel
-membaca aksara dengan betul). Mengemas kini ruang dibuat melalui butang pensel
+membaca aksara dengan betul). Untuk **jadual kumpulan aras asrama/kamsis**, CSV diambil daripada
+`GET /api/schedules/:id/assets` yang menggabungkan aset **semua bilik** dalam bangunan + aras dan menambah
+lajur **Lokasi** (`Bil, Lokasi, No. Siri Pendaftaran, Keterangan Aset`) supaya bilik asal setiap aset jelas.
+Mengemas kini ruang dibuat melalui butang pensel
 (**Kemaskini Maklumat Lokasi** → muat naik KEW.PA-7), yang turut menyimpan semula senarai aset.
 
 **Bilangan aset** menjadi nyata kerana senarai aset KEW.PA-7 disimpan ke jadual `assets` melalui `PUT /api/locations/:id/assets` setiap kali borang KEW.PA-7 disimpan.
@@ -407,13 +440,22 @@ Pengguna yang belum mempunyai sesi dibuka dengan halaman utama (`components/Land
 
 1. **Nama pengguna** ialah e-mel rasmi pegawai (`nama.pegawai@poliku.edu.my`) atau bahagian sebelum `@` (`nama.pegawai`).
 2. Pengesahan berlaku pada **Worker** (`POST /api/auth/login`), bukan di pelayar. Kata laluan disimpan sebagai hash **PBKDF2-SHA256** bergaram dalam jadual `officer_credentials`; hanya hash dan garam disimpan.
-3. Sesi menggunakan **token HS256 bertandatangan** (8 jam) yang dihantar sebagai `Authorization: Bearer <token>`. Token disimpan dalam `localStorage` (`ejas_auth_token`) dan setiap tulisan ke API disahkan oleh middleware `requireAuth` (`backend/src/middleware/auth.ts`).
+3. Sesi menggunakan **token HS256 bertandatangan** (8 jam) yang dihantar sebagai `Authorization: Bearer <token>`. Token disimpan dalam `sessionStorage` (`ejas_auth_token`) — dikosongkan apabila tab ditutup — dan setiap permintaan API disahkan oleh middleware `requireAuth` (`backend/src/middleware/auth.ts`).
+3b. **Sesi tunggal + log keluar automatik** (lihat di bawah): setiap log masuk menjana id sesi (`sid`) baharu dalam token dan menyimpannya pada `officers.current_session_id`. Permintaan daripada token lama ditolak (`401 SESSION_REVOKED`), dan sesi tamat selepas **30 minit tiada aktiviti** (`401 SESSION_IDLE`).
 4. **Tiada pendaftaran sendiri.** `POST /api/auth/register` dan `/activate` memulangkan `403 SELF_REGISTRATION_DISABLED`. Akaun hanya dicipta oleh `PENTADBIR_SISTEM` melalui **Direktori Pegawai → Daftar Pegawai Baru** (`POST /api/officers`, `requireRole('PENTADBIR_SISTEM')`).
 5. Semasa pendaftaran, Worker menjana **nama pengguna** daripada nama penuh (`lib/credentials.ts` → `mohd.fadzli`, `mohd.fadzli2`, …) dan **kata laluan sementara 14 aksara** (huruf besar/kecil, digit, simbol; tanpa aksara mengelirukan). Kredensial dipaparkan **sekali sahaja** kepada pentadbir untuk diserahkan kepada pegawai.
 6. Kata laluan boleh dijana semula oleh pentadbir melalui **Kad Profil Pegawai → Jana Kata Laluan** (`POST /api/officers/:id/credentials`); kata laluan lama terus tidak sah.
 7. **Tukar kata laluan wajib**: pendaftaran/pengesahan semula menetapkan `credential_flags.must_change = 1`. Semasa log masuk, Worker memulangkan `mustChangePassword: true`; UI memaparkan tetingkap **Tukar Kata Laluan Sementara** yang tidak boleh ditutup. Worker turut menyekat semua tulisan API (`403 PASSWORD_CHANGE_REQUIRED`) kecuali `POST /api/auth/password` sehingga kata laluan ditukar.
 8. Kata laluan boleh ditukar bila-bila masa melalui **Profil → Tukar Kata Laluan** (`POST /api/auth/password`).
 9. Butang **Teruskan sebagai pelawat** membenarkan akses baca-sahaja (`GET` kekal terbuka); sebarang tindakan yang menulis data akan membawa kembali ke halaman log masuk.
+
+### Sesi tunggal & log keluar automatik
+
+- **Satu peranti sahaja**: `POST /api/auth/login` menjana `sid` (UUID) dan menulis `officers.current_session_id`. `requireAuth` menolak token yang `sid`-nya tidak sepadan (`401 SESSION_REVOKED` — "akaun log masuk pada peranti lain"). Log masuk baharu pada peranti kedua menamatkan sesi peranti pertama pada permintaan/heartbeat berikutnya (≤ 5 minit).
+- **Melahu 30 minit**: klien menetapkan semula pemasa pada interaksi pengguna (pointer/keys/scroll/touch/mousemove) dan menyemak `visibilitychange` apabila tab kembali aktif; Worker turut menolak sesi yang `last_active_at` lebih 30 minit (`401 SESSION_IDLE`).
+- **Denyut sesi**: `POST /api/auth/heartbeat` (setiap 5 minit semasa tab aktif) mengemas kini `last_active_at` dan mengesan sesi yang diambil alih.
+- **Log keluar**: `POST /api/auth/logout` membersihkan `current_session_id` supaya token yang disalin tidak boleh digunakan selepas log keluar. Jana semula/tetap semula kata laluan oleh pentadbir turut membatalkan sesi sedia ada.
+- Mesej tamat sesi dipaparkan pada halaman log masuk: sesi diambil alih peranti lain, tamat kerana melahu, atau token tidak sah.
 
 ### Konfigurasi rahsia token (WAJIB)
 
@@ -518,9 +560,11 @@ Paparan senarai jadual turut membantu pemeriksa:
 - **Senarai pegawai bertanggungjawab** — semua pegawai dalam `location_custodians` ruang itu dipaparkan
   bertindan (nama + telefon) selaras Direktori Lokasi; jika tiada custodian, Penyelia Lokasi daripada
   lantikan `PENYELIA_LOKASI` digunakan sebagai sandaran.
-- **CSV Aset** di lajur *Kategori & Kuantiti* — memuat turun senarai aset ruang
-  (`Bil, No. Siri Pendaftaran, Keterangan Aset`) daripada `GET /api/locations/:id/assets`, supaya
+- **CSV Aset** di lajur *Kategori & Kuantiti* — memuat turun senarai aset jadual
+  (`Bil, No. Siri Pendaftaran, Keterangan Aset`) daripada `GET /api/schedules/:id/assets`, supaya
   pemeriksa boleh memilih aset untuk **Daftar Pemeriksaan** tanpa membuka Direktori Lokasi.
+  Bagi jadual kumpulan aras asrama/kamsis, endpoint itu menggabungkan aset **semua bilik** dalam
+  bangunan + aras dan menambah lajur **Lokasi** supaya bilik asal setiap aset diketahui.
 - **Cetak Jadual** — membuka **pratonton dalam SPA** (bukan tab baharu) bagi dokumen KEW.PA-10
   (Bil, No. Rujukan, Jabatan & Lokasi, **Siri**, Kategori & Unit, Tarikh Rancangan, Pemeriksa, Status)
   dengan butang **Cetak**; CSS cetakan menyembunyikan chrome modal supaya dokumen tidak terpotong.
